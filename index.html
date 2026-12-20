@@ -10,7 +10,7 @@
   <link rel="icon" type="image/png" href="./icon-192.png" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
   <link rel="stylesheet" href="./styles.css" />
-  <style id="dynamicPageRule">@page { size: A4 portrait; margin: 5mm 10mm; }</style>
+  <style id="dynamicPageRule">@page { size: A4 portrait; margin: 4.5mm 10mm; }</style>
   <!-- Optional SheetJS for legacy .xls (BIFF8) files when online; .xlsx/.csv/paste work 100% offline without CDN -->
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
@@ -86,11 +86,11 @@
       <label class="field-inline">
         <span>ขนาดอักษร</span>
         <select id="fontSizeSelect" class="input-sm">
+          <option value="12">12 pt</option>
+          <option value="13">13 pt</option>
+          <option value="13.5" selected>13.5 pt (พอดี 6 ใบ — แนะนำ)</option>
           <option value="14">14 pt</option>
           <option value="15">15 pt</option>
-          <option value="16" selected>16 pt (มาตรฐาน)</option>
-          <option value="17">17 pt</option>
-          <option value="18">18 pt</option>
         </select>
       </label>
 

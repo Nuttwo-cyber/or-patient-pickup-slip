@@ -672,11 +672,11 @@ html, body {
   overflow: hidden;
 }
 
-/* Portrait 1x6: 210mm x 297mm with 5mm top/bottom, 10mm left/right inner padding on screen */
+/* Portrait 1x6: 210mm x 297mm with 4.5mm top/bottom, 10mm left/right inner padding on screen */
 .a4-sheet.layout-1x6 {
   width: 210mm;
   height: 297mm;
-  padding: 5mm 10mm;
+  padding: 4.5mm 10mm;
 }
 
 /* Landscape 2x3: 297mm x 210mm */
@@ -707,9 +707,9 @@ html, body {
   display: grid;
   grid-template-rows: repeat(6, 1fr);
   align-items: end;
-  padding: 1.8mm 2.5mm 2.6mm 2.5mm;
+  padding: 1.6mm 2.5mm 2.8mm 2.5mm;
   overflow: hidden;
-  font-size: var(--slip-font-size, 16pt);
+  font-size: var(--slip-font-size, 13.5pt);
   line-height: 1.2;
 }
 
@@ -729,9 +729,9 @@ html, body {
 .a4-sheet.layout-1x6.cut-dashed .slip-card:not(:last-child)::after {
   content: '✂';
   position: absolute;
-  right: 0.8mm;
-  bottom: 0.2mm;
-  font-size: 9pt;
+  right: 0.4mm;
+  bottom: 0.1mm;
+  font-size: 7.5pt;
   line-height: 1;
   color: #666666;
   background: transparent;
@@ -796,11 +796,16 @@ html, body {
 }
 
 .a4-sheet.layout-2x3 .slip-field.field-date {
-  min-width: 36mm;
+  flex: 1.25;
+  min-width: 44mm;
 }
 
 .a4-sheet.layout-2x3 .slip-field.field-age {
-  min-width: 24mm;
+  min-width: 26mm;
+}
+
+.a4-sheet.layout-2x3 .slip-fill {
+  padding: 0 1.5mm;
 }
 
 .slip-label {
@@ -830,7 +835,7 @@ html, body {
   left: 0;
   right: 0;
   bottom: 0.16em;
-  border-bottom: 1.15pt dotted #1a1a1a;
+  border-bottom: 1.05pt dotted #1a1a1a;
   pointer-events: none;
 }
 
@@ -838,10 +843,10 @@ html, body {
   display: block;
   width: 100%;
   max-width: 100%;
-  padding-top: 0.42em;
-  margin-top: -0.42em;
-  padding-bottom: 0.18em;
-  margin-bottom: -0.06em;
+  padding-top: 0.48em;
+  margin-top: -0.48em;
+  padding-bottom: 0.30em;
+  margin-bottom: -0.24em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1254,7 +1259,7 @@ html, body {
 
   .a4-sheet.layout-1x6 {
     width: 100% !important;
-    height: 285mm !important;
+    height: 286mm !important;
   }
 
   .a4-sheet.layout-2x3 {

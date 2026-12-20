@@ -684,11 +684,11 @@ html, body {
   overflow: hidden;
 }
 
-/* Portrait 1x6: 210mm x 297mm with 5mm top/bottom, 10mm left/right inner padding on screen */
+/* Portrait 1x6: 210mm x 297mm with 4.5mm top/bottom, 10mm left/right inner padding on screen */
 .a4-sheet.layout-1x6 {
   width: 210mm;
   height: 297mm;
-  padding: 5mm 10mm;
+  padding: 4.5mm 10mm;
 }
 
 /* Landscape 2x3: 297mm x 210mm */
@@ -719,9 +719,9 @@ html, body {
   display: grid;
   grid-template-rows: repeat(6, 1fr);
   align-items: end;
-  padding: 1.8mm 2.5mm 2.6mm 2.5mm;
+  padding: 1.6mm 2.5mm 2.8mm 2.5mm;
   overflow: hidden;
-  font-size: var(--slip-font-size, 16pt);
+  font-size: var(--slip-font-size, 13.5pt);
   line-height: 1.2;
 }
 
@@ -741,9 +741,9 @@ html, body {
 .a4-sheet.layout-1x6.cut-dashed .slip-card:not(:last-child)::after {
   content: '✂';
   position: absolute;
-  right: 0.8mm;
-  bottom: 0.2mm;
-  font-size: 9pt;
+  right: 0.4mm;
+  bottom: 0.1mm;
+  font-size: 7.5pt;
   line-height: 1;
   color: #666666;
   background: transparent;
@@ -808,11 +808,16 @@ html, body {
 }
 
 .a4-sheet.layout-2x3 .slip-field.field-date {
-  min-width: 36mm;
+  flex: 1.25;
+  min-width: 44mm;
 }
 
 .a4-sheet.layout-2x3 .slip-field.field-age {
-  min-width: 24mm;
+  min-width: 26mm;
+}
+
+.a4-sheet.layout-2x3 .slip-fill {
+  padding: 0 1.5mm;
 }
 
 .slip-label {
@@ -842,7 +847,7 @@ html, body {
   left: 0;
   right: 0;
   bottom: 0.16em;
-  border-bottom: 1.15pt dotted #1a1a1a;
+  border-bottom: 1.05pt dotted #1a1a1a;
   pointer-events: none;
 }
 
@@ -850,10 +855,10 @@ html, body {
   display: block;
   width: 100%;
   max-width: 100%;
-  padding-top: 0.42em;
-  margin-top: -0.42em;
-  padding-bottom: 0.18em;
-  margin-bottom: -0.06em;
+  padding-top: 0.48em;
+  margin-top: -0.48em;
+  padding-bottom: 0.30em;
+  margin-bottom: -0.24em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1266,7 +1271,7 @@ html, body {
 
   .a4-sheet.layout-1x6 {
     width: 100% !important;
-    height: 285mm !important;
+    height: 286mm !important;
   }
 
   .a4-sheet.layout-2x3 {
@@ -1295,7 +1300,7 @@ html, body {
 }
 
 </style>
-  <style id="dynamicPageRule">@page { size: A4 portrait; margin: 5mm 10mm; }</style>
+  <style id="dynamicPageRule">@page { size: A4 portrait; margin: 4.5mm 10mm; }</style>
   <!-- Optional SheetJS for legacy .xls (BIFF8) files when online; .xlsx/.csv/paste work 100% offline without CDN -->
   <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
@@ -1371,11 +1376,11 @@ html, body {
       <label class="field-inline">
         <span>ขนาดอักษร</span>
         <select id="fontSizeSelect" class="input-sm">
+          <option value="12">12 pt</option>
+          <option value="13">13 pt</option>
+          <option value="13.5" selected>13.5 pt (พอดี 6 ใบ — แนะนำ)</option>
           <option value="14">14 pt</option>
           <option value="15">15 pt</option>
-          <option value="16" selected>16 pt (มาตรฐาน)</option>
-          <option value="17">17 pt</option>
-          <option value="18">18 pt</option>
         </select>
       </label>
 
@@ -1791,15 +1796,19 @@ html, body {
   // =========================================================
   // STATE
   // =========================================================
+  const VALID_FONT_SIZES = ['12', '13', '13.5', '14', '15'];
+  const CURRENT_SETTINGS_VERSION = 2;
+
   function createDefaultState() {
     return {
       version: 1,
       patients: [],
       settings: {
+        settingsVersion: CURRENT_SETTINGS_VERSION,
         defaultDate: getLocalISODate(0),
         dateFormat: 'short_th',
         layoutMode: '1x6',
-        fontSize: '16',
+        fontSize: '13.5',
         cutLine: 'dashed',
         padBlank: true,
         ageUnit: true,
@@ -1816,7 +1825,28 @@ html, body {
       if (!raw) return def;
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return def;
-      return {
+
+      const parsedSettings = (parsed.settings && typeof parsed.settings === 'object') ? parsed.settings : {};
+      const mergedSettings = Object.assign({}, def.settings, parsedSettings);
+      const savedVersion = Number(parsedSettings.settingsVersion ?? parsed.settingsVersion ?? 1);
+      let migrated = false;
+
+      if (savedVersion < CURRENT_SETTINGS_VERSION) {
+        // One-time migration: upgrade old default 16pt (or invalid/oversized) to clean 13.5pt for 6-slip Thai spacing
+        const oldSize = String(parsedSettings.fontSize ?? '');
+        if (!oldSize || oldSize === '16') {
+          mergedSettings.fontSize = '13.5';
+        } else if (!VALID_FONT_SIZES.includes(oldSize)) {
+          mergedSettings.fontSize = '15';
+        }
+        mergedSettings.settingsVersion = CURRENT_SETTINGS_VERSION;
+        migrated = true;
+      } else if (!VALID_FONT_SIZES.includes(String(mergedSettings.fontSize))) {
+        mergedSettings.fontSize = '13.5';
+        migrated = true;
+      }
+
+      const loaded = {
         version: 1,
         patients: Array.isArray(parsed.patients) ? parsed.patients.map((p) => ({
           id: p.id || uid(),
@@ -1830,8 +1860,17 @@ html, body {
           sendingNurse: String(p.sendingNurse ?? ''),
           pickupTime: String(p.pickupTime ?? '')
         })) : [],
-        settings: Object.assign({}, def.settings, parsed.settings || {})
+        settings: mergedSettings
       };
+
+      if (migrated) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(loaded));
+        } catch {
+          // Ignore storage write errors during migration
+        }
+      }
+      return loaded;
     } catch {
       return def;
     }
@@ -2008,7 +2047,7 @@ html, body {
     if (state.settings.layoutMode === '2x3') {
       styleEl.textContent = '@page { size: A4 landscape; margin: 6mm 8mm; }';
     } else {
-      styleEl.textContent = '@page { size: A4 portrait; margin: 5mm 10mm; }';
+      styleEl.textContent = '@page { size: A4 portrait; margin: 4.5mm 10mm; }';
     }
   }
 

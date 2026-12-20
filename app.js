@@ -147,15 +147,19 @@
   // =========================================================
   // STATE
   // =========================================================
+  const VALID_FONT_SIZES = ['12', '13', '13.5', '14', '15'];
+  const CURRENT_SETTINGS_VERSION = 2;
+
   function createDefaultState() {
     return {
       version: 1,
       patients: [],
       settings: {
+        settingsVersion: CURRENT_SETTINGS_VERSION,
         defaultDate: getLocalISODate(0),
         dateFormat: 'short_th',
         layoutMode: '1x6',
-        fontSize: '16',
+        fontSize: '13.5',
         cutLine: 'dashed',
         padBlank: true,
         ageUnit: true,
@@ -172,7 +176,28 @@
       if (!raw) return def;
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return def;
-      return {
+
+      const parsedSettings = (parsed.settings && typeof parsed.settings === 'object') ? parsed.settings : {};
+      const mergedSettings = Object.assign({}, def.settings, parsedSettings);
+      const savedVersion = Number(parsedSettings.settingsVersion ?? parsed.settingsVersion ?? 1);
+      let migrated = false;
+
+      if (savedVersion < CURRENT_SETTINGS_VERSION) {
+        // One-time migration: upgrade old default 16pt (or invalid/oversized) to clean 13.5pt for 6-slip Thai spacing
+        const oldSize = String(parsedSettings.fontSize ?? '');
+        if (!oldSize || oldSize === '16') {
+          mergedSettings.fontSize = '13.5';
+        } else if (!VALID_FONT_SIZES.includes(oldSize)) {
+          mergedSettings.fontSize = '15';
+        }
+        mergedSettings.settingsVersion = CURRENT_SETTINGS_VERSION;
+        migrated = true;
+      } else if (!VALID_FONT_SIZES.includes(String(mergedSettings.fontSize))) {
+        mergedSettings.fontSize = '13.5';
+        migrated = true;
+      }
+
+      const loaded = {
         version: 1,
         patients: Array.isArray(parsed.patients) ? parsed.patients.map((p) => ({
           id: p.id || uid(),
@@ -186,8 +211,17 @@
           sendingNurse: String(p.sendingNurse ?? ''),
           pickupTime: String(p.pickupTime ?? '')
         })) : [],
-        settings: Object.assign({}, def.settings, parsed.settings || {})
+        settings: mergedSettings
       };
+
+      if (migrated) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(loaded));
+        } catch {
+          // Ignore storage write errors during migration
+        }
+      }
+      return loaded;
     } catch {
       return def;
     }
@@ -364,7 +398,7 @@
     if (state.settings.layoutMode === '2x3') {
       styleEl.textContent = '@page { size: A4 landscape; margin: 6mm 8mm; }';
     } else {
-      styleEl.textContent = '@page { size: A4 portrait; margin: 5mm 10mm; }';
+      styleEl.textContent = '@page { size: A4 portrait; margin: 4.5mm 10mm; }';
     }
   }
 
