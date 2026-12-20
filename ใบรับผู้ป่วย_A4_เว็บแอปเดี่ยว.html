@@ -497,7 +497,7 @@ html, body {
 .patient-table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 860px;
+  min-width: 1120px;
 }
 
 .patient-table thead th {
@@ -509,9 +509,21 @@ html, body {
   font-size: 12.5px;
   font-weight: 700;
   text-align: left;
-  padding: 8px 8px;
+  padding: 8px 7px;
   border-bottom: 1px solid var(--border-strong);
   white-space: nowrap;
+}
+
+.patient-table thead th.col-nurse,
+.patient-table thead th.col-time {
+  background: #fef9c3;
+  color: #713f12;
+}
+
+.th-opt {
+  font-weight: 400;
+  font-size: 11px;
+  opacity: 0.85;
 }
 
 .patient-table tbody td {
@@ -537,13 +549,23 @@ html, body {
   text-align: center;
 }
 
-.patient-table th.col-ward { width: 14%; }
-.patient-table th.col-date { width: 12%; }
-.patient-table th.col-name { width: 19%; }
-.patient-table th.col-age { width: 7%; }
-.patient-table th.col-op { width: 22%; }
-.patient-table th.col-doc { width: 15%; }
-.patient-table th.col-act { width: 92px; text-align: center; }
+.patient-table th.col-ward { width: 11%; }
+.patient-table th.col-date { width: 9.5%; }
+.patient-table th.col-name { width: 15%; }
+.patient-table th.col-age { width: 5.5%; }
+.patient-table th.col-op { width: 18%; }
+.patient-table th.col-doc { width: 12%; }
+.patient-table th.col-nurse { width: 11%; }
+.patient-table th.col-time { width: 9%; }
+.patient-table th.col-act { width: 116px; text-align: center; }
+
+.cell-input.cell-optional {
+  background: rgba(254, 249, 195, 0.25);
+}
+
+.cell-input.cell-optional:focus {
+  background: #ffffff;
+}
 
 .cell-input {
   width: 100%;
@@ -850,6 +872,122 @@ html, body {
 
 .slip-val.val-xs {
   font-size: 0.78em;
+}
+
+/* Direct click-to-edit on Live A4 Preview (screen only) */
+#livePreviewPages .slip-card[data-patient-id]:hover {
+  background: rgba(239, 246, 255, 0.42);
+}
+
+#livePreviewPages .slip-val[contenteditable="true"] {
+  cursor: text;
+  border-radius: 3px;
+  min-height: 1.15em;
+  transition: background 0.12s, box-shadow 0.12s;
+}
+
+#livePreviewPages .slip-val[contenteditable="true"]:hover {
+  background: rgba(186, 230, 253, 0.45);
+}
+
+#livePreviewPages .slip-val[contenteditable="true"]:focus {
+  outline: none;
+  background: #eff6ff;
+  box-shadow: 0 0 0 1.5px #0f4c81;
+}
+
+.slip-edit-trigger {
+  position: absolute;
+  top: 1.2mm;
+  right: 1.5mm;
+  z-index: 4;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #93c5fd;
+  background: rgba(239, 246, 255, 0.94);
+  color: #0c365c;
+  font-family: var(--ui-font);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, background 0.15s;
+}
+
+#livePreviewPages .slip-card:hover .slip-edit-trigger,
+#livePreviewPages .slip-card:focus-within .slip-edit-trigger {
+  opacity: 1;
+}
+
+.slip-edit-trigger:hover {
+  background: #0f4c81;
+  color: #ffffff;
+  border-color: #0f4c81;
+}
+
+/* Full Edit Modal */
+.modal-card.modal-edit {
+  max-width: 680px;
+}
+
+.edit-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 14px;
+}
+
+.edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--navy-900);
+}
+
+.edit-field small {
+  font-weight: 400;
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.edit-field-full {
+  grid-column: 1 / -1;
+}
+
+.edit-field-optional {
+  background: #fefce8;
+  border: 1px dashed #eab308;
+  border-radius: 8px;
+  padding: 9px 10px;
+}
+
+.edit-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: #ffffff;
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.edit-input:focus {
+  outline: none;
+  border-color: var(--navy-800);
+  box-shadow: 0 0 0 3px rgba(15, 76, 129, 0.16);
+}
+
+.edit-nav-btns {
+  display: flex;
+  gap: 6px;
+}
+
+@media (max-width: 620px) {
+  .edit-form-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* =========================================================
@@ -1292,13 +1430,14 @@ html, body {
 
       <div class="panel-header">
         <div class="panel-title-group">
-          <h2>รายชื่อผู้ป่วย</h2>
+          <h2>รายชื่อผู้ป่วย (แก้ไขได้ทุกช่อง)</h2>
           <span id="summaryPill" class="summary-pill">0 ราย • 0 แผ่น A4</span>
         </div>
         <div class="panel-tools">
           <button type="button" id="btnAddRow" class="btn-chip btn-chip-primary">+ เพิ่มผู้ป่วย</button>
           <button type="button" id="btnSelectAll" class="btn-chip">เลือกทั้งหมด</button>
           <button type="button" id="btnDeselectAll" class="btn-chip">ไม่เลือกทั้งหมด</button>
+          <button type="button" id="btnClearNurseTime" class="btn-chip" title="ล้างข้อมูลช่องพยาบาลที่ส่งและเวลาไปรับทุกรายให้กลับเป็นช่องว่าง">🧹 ล้างช่องพยาบาล/เวลา</button>
           <button type="button" id="btnExportCsv" class="btn-chip" title="ส่งออกรายชื่อปัจจุบันเป็นไฟล์ CSV เปิดใน Excel ได้">📤 ส่งออก CSV</button>
           <button type="button" id="btnClearAll" class="btn-chip btn-chip-danger">🗑 ล้างทั้งหมด</button>
         </div>
@@ -1316,6 +1455,8 @@ html, body {
               <th class="col-age">อายุ</th>
               <th class="col-op">การผ่าตัด</th>
               <th class="col-doc">โดยแพทย์</th>
+              <th class="col-nurse" title="ไม่ดึงจาก Excel อัตโนมัติ แต่พิมพ์แก้ไขเพิ่มเองได้">พยาบาลที่ส่งผู้ป่วย <span class="th-opt">(เว้น/แก้ได้)</span></th>
+              <th class="col-time" title="ไม่ดึงจาก Excel อัตโนมัติ แต่พิมพ์แก้ไขเพิ่มเองได้">เวลาที่ไปรับผู้ป่วย <span class="th-opt">(เว้น/แก้ได้)</span></th>
               <th class="col-act">จัดการ</th>
             </tr>
           </thead>
@@ -1323,7 +1464,7 @@ html, body {
         </table>
       </div>
       <div class="table-footer-note">
-        <span>💡 แก้ไขข้อความในตารางได้ทันที ระบบอัปเดตตัวอย่างใบรับ A4 ด้านล่างแบบเรียลไทม์ • ช่อง <strong>พยาบาลที่ส่งผู้ป่วย</strong> และ <strong>เวลาที่ไปรับผู้ป่วย</strong> จะถูกเว้นว่างไว้สำหรับเขียนด้วยมือทุกใบ</span>
+        <span>💡 <strong>แก้ไขได้ทุกข้อมูล:</strong> พิมพ์แก้ในตารางด้านบน, กดปุ่ม <strong>✏</strong> เพื่อเปิดหน้าต่างแก้ไขเต็มจอ หรือ<strong>คลิกแก้ข้อความบนเส้นประในตัวอย่างใบรับ A4 ด้านล่างได้โดยตรง</strong> (ตอนดึงจาก Excel ระบบจะยังคงเว้นว่างช่องพยาบาลที่ส่งและเวลาไปรับให้อัตโนมัติ)</span>
       </div>
     </section>
 
@@ -1431,6 +1572,67 @@ html, body {
         <div class="modal-footer-right">
           <button type="button" id="btnCancelImport" class="btn btn-soft">ยกเลิก</button>
           <button type="button" id="btnConfirmImport" class="btn btn-primary" disabled>นำเข้าข้อมูล</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ FULL PATIENT EDIT MODAL (NO PRINT) ============ -->
+  <div id="editModal" class="modal-backdrop no-print" hidden role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+    <div class="modal-card modal-edit">
+      <div class="modal-header">
+        <div>
+          <h3 id="editModalTitle">✏ แก้ไขข้อมูลใบรับผู้ป่วย</h3>
+          <p id="editModalSub" class="modal-sub">แก้ไขได้ครบทั้ง 8 หัวข้อ (ปล่อยช่องพยาบาลที่ส่ง/เวลาไปรับว่างไว้ได้หากต้องการเขียนด้วยมือ)</p>
+        </div>
+        <button type="button" class="btn-icon-close" id="btnCloseEditModal" aria-label="ปิด">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="edit-form-grid">
+          <label class="edit-field">
+            <span>ตึกผู้ป่วย</span>
+            <input type="text" id="editWard" class="edit-input" placeholder="เช่น ศัลยกรรมชาย, ออร์โธปิดิกส์, ODS" />
+          </label>
+          <label class="edit-field">
+            <span>ว.ด.ป.</span>
+            <input type="text" id="editDate" class="edit-input" placeholder="เช่น 20 ธ.ค. 2569" />
+          </label>
+          <label class="edit-field">
+            <span>ชื่อผู้ป่วย</span>
+            <input type="text" id="editName" class="edit-input" placeholder="ชื่อ-นามสกุลผู้ป่วย" />
+          </label>
+          <label class="edit-field">
+            <span>อายุ</span>
+            <input type="text" id="editAge" class="edit-input" placeholder="เช่น 58 หรือ 58 ปี" />
+          </label>
+          <label class="edit-field edit-field-full">
+            <span>การผ่าตัด</span>
+            <input type="text" id="editOperation" class="edit-input" placeholder="ชื่อการผ่าตัด / หัตถการ" />
+          </label>
+          <label class="edit-field edit-field-full">
+            <span>โดยแพทย์</span>
+            <input type="text" id="editDoctor" class="edit-input" placeholder="ชื่อแพทย์ผู้ผ่าตัด" />
+          </label>
+          <label class="edit-field edit-field-optional">
+            <span>พยาบาลที่ส่งผู้ป่วย <small>(เว้นว่างได้ — ไม่ดึงจาก Excel อัตโนมัติ)</small></span>
+            <input type="text" id="editSendingNurse" class="edit-input" placeholder="เว้นว่างไว้เขียนด้วยมือ หรือพิมพ์ระบุที่นี่" />
+          </label>
+          <label class="edit-field edit-field-optional">
+            <span>เวลาที่ไปรับผู้ป่วย <small>(เว้นว่างได้ — ไม่ดึงจาก Excel อัตโนมัติ)</small></span>
+            <input type="text" id="editPickupTime" class="edit-input" placeholder="เช่น 08.30 น. (หรือเว้นว่างไว้เขียนด้วยมือ)" />
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <div class="edit-nav-btns">
+          <button type="button" id="btnEditPrev" class="btn btn-soft">← รายก่อนหน้า</button>
+          <button type="button" id="btnEditNext" class="btn btn-soft">รายถัดไป →</button>
+        </div>
+        <div class="modal-footer-right">
+          <button type="button" id="btnEditClearOptional" class="btn btn-soft" title="ล้างเฉพาะช่องพยาบาลที่ส่งและเวลาไปรับของใบนี้">ล้างพยาบาล/เวลา</button>
+          <button type="button" id="btnSaveEditModal" class="btn btn-primary">✓ บันทึกและปิด</button>
         </div>
       </div>
     </div>
@@ -1567,13 +1769,15 @@ html, body {
       name: '',
       age: '',
       operation: '',
-      doctor: ''
+      doctor: '',
+      sendingNurse: '',
+      pickupTime: ''
     };
   }
 
   function hasAnyData(p) {
     if (!p) return false;
-    return ['ward', 'date', 'name', 'age', 'operation', 'doctor']
+    return ['ward', 'date', 'name', 'age', 'operation', 'doctor', 'sendingNurse', 'pickupTime']
       .some((k) => String(p[k] ?? '').trim() !== '');
   }
 
@@ -1622,7 +1826,9 @@ html, body {
           name: String(p.name ?? ''),
           age: String(p.age ?? ''),
           operation: String(p.operation ?? ''),
-          doctor: String(p.doctor ?? '')
+          doctor: String(p.doctor ?? ''),
+          sendingNurse: String(p.sendingNurse ?? ''),
+          pickupTime: String(p.pickupTime ?? '')
         })) : [],
         settings: Object.assign({}, def.settings, parsed.settings || {})
       };
@@ -1633,6 +1839,7 @@ html, body {
 
   let state = loadState();
   let toastTimer = null;
+  let editingPatientId = null;
 
   // Import modal working state
   let importWorkbookSheets = []; // [{ name, rows }]
@@ -1663,10 +1870,11 @@ html, body {
 
   // =========================================================
   // SLIP & A4 PAGE HTML BUILDER
-  // (พยาบาลที่ส่งผู้ป่วย & เวลาที่ไปรับผู้ป่วย ALWAYS BLANK!)
+  // (ดึงจาก Excel จะเว้นว่างพยาบาลที่ส่ง/เวลาไปรับ แต่แก้ไขเพิ่มได้ทุกช่อง)
   // =========================================================
-  function buildSlipHtml(p) {
+  function buildSlipHtml(p, editable = false) {
     const isBlank = !p;
+    const canEdit = editable && !isBlank;
     const is2x3 = state.settings.layoutMode === '2x3';
     const ward = isBlank ? '' : String(p.ward ?? '').trim();
     const date = isBlank ? '' : String(p.date ?? '').trim();
@@ -1674,61 +1882,78 @@ html, body {
     const age = isBlank ? '' : formatAgeDisplay(p.age, state.settings.ageUnit);
     const op = isBlank ? '' : String(p.operation ?? '').trim();
     const doc = isBlank ? '' : String(p.doctor ?? '').trim();
+    const nurse = isBlank ? '' : String(p.sendingNurse ?? '').trim();
+    const time = isBlank ? '' : String(p.pickupTime ?? '').trim();
 
     const wardCls = getValueSizeClass(ward, is2x3 ? 20 : 34, is2x3 ? 28 : 48);
     const nameCls = getValueSizeClass(name, is2x3 ? 22 : 38, is2x3 ? 32 : 52);
     const opCls = getValueSizeClass(op, is2x3 ? 34 : 58, is2x3 ? 48 : 80);
     const docCls = getValueSizeClass(doc, is2x3 ? 32 : 54, is2x3 ? 46 : 74);
+    const nurseCls = getValueSizeClass(nurse, is2x3 ? 28 : 48, is2x3 ? 40 : 68);
+    const timeCls = getValueSizeClass(time, is2x3 ? 28 : 48, is2x3 ? 40 : 68);
+
+    function valSpan(field, text, extraCls = '') {
+      const editAttrs = canEdit
+        ? ` contenteditable="true" spellcheck="false" data-preview-field="${field}" title="คลิกเพื่อแก้ไขข้อความได้โดยตรง"`
+        : '';
+      return `<span class="slip-val${extraCls}"${editAttrs}>${escapeHtml(text)}</span>`;
+    }
+
+    const cardAttr = canEdit ? ` data-patient-id="${escapeHtml(p.id)}"` : '';
+    const editBtn = canEdit
+      ? `<button type="button" class="slip-edit-trigger no-print" data-edit-slip="${escapeHtml(p.id)}" title="เปิดหน้าต่างแก้ไขข้อมูลใบนี้ครบทั้ง 8 ช่อง">✏ แก้ไขใบนี้</button>`
+      : '';
 
     return `
-      <article class="slip-card">
+      <article class="slip-card"${cardAttr}>
+        ${editBtn}
         <div class="slip-line">
           <div class="slip-field field-ward">
             <span class="slip-label">ตึกผู้ป่วย</span>
-            <span class="slip-fill"><span class="slip-val${wardCls}">${escapeHtml(ward)}</span></span>
+            <span class="slip-fill">${valSpan('ward', ward, wardCls)}</span>
           </div>
           <div class="slip-field field-date">
             <span class="slip-label">ว.ด.ป.</span>
-            <span class="slip-fill"><span class="slip-val">${escapeHtml(date)}</span></span>
+            <span class="slip-fill">${valSpan('date', date)}</span>
           </div>
         </div>
 
         <div class="slip-line">
           <div class="slip-field field-name">
             <span class="slip-label">ชื่อผู้ป่วย</span>
-            <span class="slip-fill"><span class="slip-val${nameCls}">${escapeHtml(name)}</span></span>
+            <span class="slip-fill">${valSpan('name', name, nameCls)}</span>
           </div>
           <div class="slip-field field-age">
             <span class="slip-label">อายุ</span>
-            <span class="slip-fill"><span class="slip-val">${escapeHtml(age)}</span></span>
+            <span class="slip-fill">${valSpan('age', age)}</span>
           </div>
         </div>
 
         <div class="slip-line">
           <div class="slip-field">
             <span class="slip-label">การผ่าตัด</span>
-            <span class="slip-fill"><span class="slip-val${opCls}">${escapeHtml(op)}</span></span>
+            <span class="slip-fill">${valSpan('operation', op, opCls)}</span>
           </div>
         </div>
 
         <div class="slip-line">
           <div class="slip-field">
             <span class="slip-label">โดยแพทย์</span>
-            <span class="slip-fill"><span class="slip-val${docCls}">${escapeHtml(doc)}</span></span>
+            <span class="slip-fill">${valSpan('doctor', doc, docCls)}</span>
           </div>
         </div>
 
         <div class="slip-line">
           <div class="slip-field">
             <span class="slip-label">พยาบาลที่ส่งผู้ป่วย</span>
-            <span class="slip-fill"></span>
+            <span class="slip-fill">${valSpan('sendingNurse', nurse, nurseCls)}</span>
           </div>
         </div>
 
         <div class="slip-line">
           <div class="slip-field">
             <span class="slip-label">เวลาที่ไปรับผู้ป่วย</span>
-            <span class="slip-fill"></span>
+            <span class="slip-fill">${valSpan('pickupTime', time, timeCls)}</span>
           </div>
         </div>
       </article>
@@ -1757,7 +1982,7 @@ html, body {
     return pages;
   }
 
-  function buildSheetHtml(chunk) {
+  function buildSheetHtml(chunk, editable = false) {
     const layoutCls = state.settings.layoutMode === '2x3' ? 'layout-2x3' : 'layout-1x6';
     const cutCls = `cut-${state.settings.cutLine}`;
     const boldCls = state.settings.boldValues ? ' bold-values' : '';
@@ -1767,7 +1992,7 @@ html, body {
       if (item === undefined) {
         return '<div class="slip-card slip-empty-spacer" aria-hidden="true"></div>';
       }
-      return buildSlipHtml(item);
+      return buildSlipHtml(item, editable);
     }).join('');
 
     return `
@@ -1815,7 +2040,7 @@ html, body {
       masterCheck.checked = false;
       tbody.innerHTML = `
         <tr class="empty-table-row">
-          <td colspan="9">
+          <td colspan="11">
             ยังไม่มีรายชื่อผู้ป่วย — ลากไฟล์ <strong>Excel (.xlsx / .xls / .csv)</strong> มาวางด้านบน กด <strong>วางจาก Excel</strong> หรือคลิก <strong>+ เพิ่มผู้ป่วย</strong> / <strong>ทดลอง 6 ราย</strong>
           </td>
         </tr>
@@ -1837,8 +2062,11 @@ html, body {
         <td><input type="text" class="cell-input" data-field="age" value="${escapeHtml(p.age)}" placeholder="อายุ" /></td>
         <td><input type="text" class="cell-input" data-field="operation" value="${escapeHtml(p.operation)}" placeholder="ชื่อการผ่าตัด" /></td>
         <td><input type="text" class="cell-input" data-field="doctor" value="${escapeHtml(p.doctor)}" placeholder="ชื่อแพทย์ผู้ผ่าตัด" /></td>
+        <td><input type="text" class="cell-input cell-optional" data-field="sendingNurse" value="${escapeHtml(p.sendingNurse)}" placeholder="(เว้นว่าง/พิมพ์ได้)" /></td>
+        <td><input type="text" class="cell-input cell-optional" data-field="pickupTime" value="${escapeHtml(p.pickupTime)}" placeholder="(เว้นว่าง/พิมพ์ได้)" /></td>
         <td class="col-act">
           <div class="row-actions">
+            <button type="button" class="btn-row-ico" data-act="edit" title="แก้ไขข้อมูลใบนี้แบบเต็มจอ (ครบทั้ง 8 ช่อง)">✏</button>
             <button type="button" class="btn-row-ico" data-act="up" title="เลื่อนขึ้น" ${idx === 0 ? 'disabled' : ''}>↑</button>
             <button type="button" class="btn-row-ico" data-act="down" title="เลื่อนลง" ${idx === state.patients.length - 1 ? 'disabled' : ''}>↓</button>
             <button type="button" class="btn-row-ico" data-act="dup" title="ทำซ้ำใบนี้">⧉</button>
@@ -1877,8 +2105,8 @@ html, body {
     // Adjust wrapper bottom margin so CSS transform scale doesn't leave awkward scroll gaps
     container.innerHTML = pages.map((chunk, idx) => `
       <div class="preview-page-wrap">
-        <div class="preview-page-label">แผ่นที่ ${idx + 1} / ${totalPages} (${state.settings.layoutMode === '2x3' ? 'A4 แนวนอน 2×3' : 'A4 แนวตั้ง 1×6'})</div>
-        ${buildSheetHtml(chunk)}
+        <div class="preview-page-label">แผ่นที่ ${idx + 1} / ${totalPages} (${state.settings.layoutMode === '2x3' ? 'A4 แนวนอน 2×3' : 'A4 แนวตั้ง 1×6'}) — คลิกแก้ไขบนใบรับได้โดยตรง</div>
+        ${buildSheetHtml(chunk, true)}
       </div>
     `).join('');
   }
@@ -1897,7 +2125,7 @@ html, body {
     const printArea = document.getElementById('printArea');
     if (mode === 'blank') {
       const pages = buildA4Pages([], true);
-      printArea.innerHTML = pages.map(buildSheetHtml).join('');
+      printArea.innerHTML = pages.map((chunk) => buildSheetHtml(chunk, false)).join('');
       window.print();
       return;
     }
@@ -1908,7 +2136,7 @@ html, body {
       return;
     }
     const pages = buildA4Pages(selected, state.settings.padBlank);
-    printArea.innerHTML = pages.map(buildSheetHtml).join('');
+    printArea.innerHTML = pages.map((chunk) => buildSheetHtml(chunk, false)).join('');
     window.print();
   }
 
@@ -2569,10 +2797,16 @@ html, body {
       showToast('ยังไม่มีรายชื่อผู้ป่วยสำหรับส่งออก');
       return;
     }
-    const header = ['ตึกผู้ป่วย', 'ว.ด.ป.', 'ชื่อผู้ป่วย', 'อายุ', 'การผ่าตัด', 'โดยแพทย์'];
+    const includeOptional = state.patients.some((p) => String(p.sendingNurse || '').trim() !== '' || String(p.pickupTime || '').trim() !== '');
+    const header = includeOptional
+      ? ['ตึกผู้ป่วย', 'ว.ด.ป.', 'ชื่อผู้ป่วย', 'อายุ', 'การผ่าตัด', 'โดยแพทย์', 'พยาบาลที่ส่งผู้ป่วย', 'เวลาที่ไปรับผู้ป่วย']
+      : ['ตึกผู้ป่วย', 'ว.ด.ป.', 'ชื่อผู้ป่วย', 'อายุ', 'การผ่าตัด', 'โดยแพทย์'];
     const lines = [header.join(',')];
     state.patients.forEach((p) => {
-      lines.push([p.ward, p.date, p.name, p.age, p.operation, p.doctor].map(csvCell).join(','));
+      const cols = includeOptional
+        ? [p.ward, p.date, p.name, p.age, p.operation, p.doctor, p.sendingNurse, p.pickupTime]
+        : [p.ward, p.date, p.name, p.age, p.operation, p.doctor];
+      lines.push(cols.map(csvCell).join(','));
     });
     const fname = `รายชื่อใบรับผู้ป่วย_${state.settings.defaultDate || getLocalISODate(0)}.csv`;
     downloadFile(fname, '\uFEFF' + lines.join('\r\n'), 'text/csv;charset=utf-8');
@@ -2585,16 +2819,64 @@ html, body {
     }
     const d = formatISODateThai(state.settings.defaultDate, state.settings.dateFormat) || '20 ธ.ค. 2569';
     state.patients = [
-      { id: uid(), selected: true, ward: 'ศัลยกรรมชาย', date: d, name: 'นายสมชาย ตัวอย่างดี', age: '58', operation: 'Laparoscopic Cholecystectomy', doctor: 'นพ.กิตติพงศ์ ใจดี' },
-      { id: uid(), selected: true, ward: 'ศัลยกรรมหญิง', date: d, name: 'นางสมหญิง ทดสอบระบบ', age: '45', operation: 'Subtotal Thyroidectomy', doctor: 'พญ.สุภาพร รักษาดี' },
-      { id: uid(), selected: true, ward: 'ออร์โธปิดิกส์', date: d, name: 'นายวิชัย สุขสันต์', age: '67', operation: 'ORIF with Plate & Screw (Rt Tibia)', doctor: 'นพ.ธนกร มั่นคง' },
-      { id: uid(), selected: true, ward: 'สูติ-นรีเวช', date: d, name: 'น.ส.กานดา ใจสงบ', age: '32', operation: 'Cesarean Section (C/S)', doctor: 'พญ.นภัสสร แสงทอง' },
-      { id: uid(), selected: true, ward: 'หู คอ จมูก', date: d, name: 'ด.ช.ต้นกล้า ร่าเริง', age: '8', operation: 'Tonsillectomy & Adenoidectomy', doctor: 'นพ.ปิยะวัฒน์ เก่งกล้า' },
-      { id: uid(), selected: true, ward: 'ODS', date: d, name: 'นางมาลี แจ่มใส', age: '61', operation: 'Colonoscopy c Hemorrhoidectomy', doctor: 'นพ.กิตติพงศ์ ใจดี' }
+      { id: uid(), selected: true, ward: 'ศัลยกรรมชาย', date: d, name: 'นายสมชาย ตัวอย่างดี', age: '58', operation: 'Laparoscopic Cholecystectomy', doctor: 'นพ.กิตติพงศ์ ใจดี', sendingNurse: '', pickupTime: '' },
+      { id: uid(), selected: true, ward: 'ศัลยกรรมหญิง', date: d, name: 'นางสมหญิง ทดสอบระบบ', age: '45', operation: 'Subtotal Thyroidectomy', doctor: 'พญ.สุภาพร รักษาดี', sendingNurse: '', pickupTime: '' },
+      { id: uid(), selected: true, ward: 'ออร์โธปิดิกส์', date: d, name: 'นายวิชัย สุขสันต์', age: '67', operation: 'ORIF with Plate & Screw (Rt Tibia)', doctor: 'นพ.ธนกร มั่นคง', sendingNurse: '', pickupTime: '' },
+      { id: uid(), selected: true, ward: 'สูติ-นรีเวช', date: d, name: 'น.ส.กานดา ใจสงบ', age: '32', operation: 'Cesarean Section (C/S)', doctor: 'พญ.นภัสสร แสงทอง', sendingNurse: '', pickupTime: '' },
+      { id: uid(), selected: true, ward: 'หู คอ จมูก', date: d, name: 'ด.ช.ต้นกล้า ร่าเริง', age: '8', operation: 'Tonsillectomy & Adenoidectomy', doctor: 'นพ.ปิยะวัฒน์ เก่งกล้า', sendingNurse: '', pickupTime: '' },
+      { id: uid(), selected: true, ward: 'ODS', date: d, name: 'นางมาลี แจ่มใส', age: '61', operation: 'Colonoscopy c Hemorrhoidectomy', doctor: 'นพ.กิตติพงศ์ ใจดี', sendingNurse: '', pickupTime: '' }
     ];
     saveState('โหลดตัวอย่าง 6 รายแล้ว');
     renderAll();
     showToast('โหลดข้อมูลตัวอย่างจำลอง 6 ราย (เต็ม 1 แผ่น A4) เรียบร้อยแล้ว');
+  }
+
+  // =========================================================
+  // FULL PATIENT EDIT MODAL (ALL 8 FIELDS)
+  // =========================================================
+  function openEditModal(patientId) {
+    const idx = state.patients.findIndex((x) => x.id === patientId);
+    if (idx < 0) return;
+    editingPatientId = patientId;
+    const p = state.patients[idx];
+
+    document.getElementById('editModalTitle').textContent = `✏ แก้ไขข้อมูลใบรับผู้ป่วย — รายที่ ${idx + 1} / ${state.patients.length}`;
+    document.getElementById('editWard').value = p.ward || '';
+    document.getElementById('editDate').value = p.date || '';
+    document.getElementById('editName').value = p.name || '';
+    document.getElementById('editAge').value = p.age || '';
+    document.getElementById('editOperation').value = p.operation || '';
+    document.getElementById('editDoctor').value = p.doctor || '';
+    document.getElementById('editSendingNurse').value = p.sendingNurse || '';
+    document.getElementById('editPickupTime').value = p.pickupTime || '';
+
+    document.getElementById('btnEditPrev').disabled = idx === 0;
+    document.getElementById('btnEditNext').disabled = idx === state.patients.length - 1;
+    document.getElementById('editModal').hidden = false;
+    document.getElementById('editWard').focus();
+  }
+
+  function applyEditModalToState() {
+    if (!editingPatientId) return;
+    const p = state.patients.find((x) => x.id === editingPatientId);
+    if (!p) return;
+    p.ward = document.getElementById('editWard').value;
+    p.date = document.getElementById('editDate').value;
+    p.name = document.getElementById('editName').value;
+    p.age = document.getElementById('editAge').value;
+    p.operation = document.getElementById('editOperation').value;
+    p.doctor = document.getElementById('editDoctor').value;
+    p.sendingNurse = document.getElementById('editSendingNurse').value;
+    p.pickupTime = document.getElementById('editPickupTime').value;
+    saveState('บันทึกการแก้ไขแล้ว');
+    renderTable();
+    renderPreviewAndCounts();
+  }
+
+  function closeEditModal() {
+    applyEditModalToState();
+    editingPatientId = null;
+    document.getElementById('editModal').hidden = true;
   }
 
   // =========================================================
@@ -2758,6 +3040,17 @@ html, body {
       renderAll();
     });
 
+    document.getElementById('btnClearNurseTime').addEventListener('click', () => {
+      if (state.patients.length === 0) return;
+      state.patients.forEach((p) => {
+        p.sendingNurse = '';
+        p.pickupTime = '';
+      });
+      saveState('ล้างช่องพยาบาลที่ส่ง/เวลาไปรับแล้ว');
+      renderAll();
+      showToast('ล้างช่อง "พยาบาลที่ส่งผู้ป่วย" และ "เวลาที่ไปรับผู้ป่วย" ทุกรายให้กลับเป็นช่องว่างแล้ว');
+    });
+
     document.getElementById('btnClearAll').addEventListener('click', () => {
       if (state.patients.length === 0) return;
       if (!confirm('ต้องการล้างรายชื่อผู้ป่วยทั้งหมดออกจากหน้านี้ใช่หรือไม่?')) return;
@@ -2800,6 +3093,10 @@ html, body {
       const idx = state.patients.findIndex((x) => x.id === tr.dataset.id);
       if (idx < 0) return;
       const act = btn.dataset.act;
+      if (act === 'edit') {
+        openEditModal(tr.dataset.id);
+        return;
+      }
       if (act === 'up' && idx > 0) {
         const tmp = state.patients[idx - 1];
         state.patients[idx - 1] = state.patients[idx];
@@ -2816,6 +3113,107 @@ html, body {
       }
       saveState();
       renderAll();
+    });
+
+    // Direct click-to-edit on Live A4 Preview + Hover Edit button
+    const previewContainer = document.getElementById('livePreviewPages');
+    previewContainer.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-edit-slip]');
+      if (btn) {
+        openEditModal(btn.dataset.editSlip);
+      }
+    });
+
+    previewContainer.addEventListener('input', (e) => {
+      const editableEl = e.target.closest('[data-preview-field]');
+      if (!editableEl) return;
+      const card = editableEl.closest('.slip-card[data-patient-id]');
+      if (!card) return;
+      const p = state.patients.find((x) => x.id === card.dataset.patientId);
+      if (!p) return;
+      const field = editableEl.dataset.previewField;
+      const cleanVal = (editableEl.textContent || '').replace(/[\r\n]+/g, ' ');
+      p[field] = cleanVal;
+
+      // Sync corresponding table input live without re-rendering preview (preserves cursor)
+      const rowEl = document.querySelector(`#patientTableBody tr[data-id="${CSS.escape(p.id)}"]`);
+      if (rowEl) {
+        const inp = rowEl.querySelector(`input[data-field="${field}"]`);
+        if (inp && inp.value !== cleanVal) inp.value = cleanVal;
+      }
+      saveState('บันทึกการแก้ไขบนใบรับแล้ว');
+    });
+
+    previewContainer.addEventListener('keydown', (e) => {
+      const editableEl = e.target.closest('[data-preview-field]');
+      if (!editableEl) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        editableEl.blur();
+      } else if (e.key === 'Escape') {
+        editableEl.blur();
+      }
+    });
+
+    previewContainer.addEventListener('paste', (e) => {
+      const editableEl = e.target.closest('[data-preview-field]');
+      if (!editableEl) return;
+      e.preventDefault();
+      const plain = (e.clipboardData || window.clipboardData).getData('text/plain').replace(/[\r\n]+/g, ' ');
+      document.execCommand('insertText', false, plain);
+    });
+
+    previewContainer.addEventListener('focusout', (e) => {
+      const editableEl = e.target.closest('[data-preview-field]');
+      if (!editableEl) return;
+      const card = editableEl.closest('.slip-card[data-patient-id]');
+      if (!card) return;
+      const p = state.patients.find((x) => x.id === card.dataset.patientId);
+      if (!p) return;
+      const field = editableEl.dataset.previewField;
+      p[field] = (editableEl.textContent || '').replace(/[\r\n]+/g, ' ').trim();
+      saveState();
+
+      // If focus moved directly to another editable field inside the preview, keep DOM intact so focus isn't lost
+      if (e.relatedTarget && previewContainer.contains(e.relatedTarget)) {
+        const rowEl = document.querySelector(`#patientTableBody tr[data-id="${CSS.escape(p.id)}"]`);
+        if (rowEl) {
+          const inp = rowEl.querySelector(`input[data-field="${field}"]`);
+          if (inp && inp.value !== p[field]) inp.value = p[field];
+        }
+        return;
+      }
+      renderTable();
+      renderPreviewAndCounts();
+    });
+
+    // Full Edit Modal events
+    document.getElementById('btnCloseEditModal').addEventListener('click', closeEditModal);
+    document.getElementById('btnSaveEditModal').addEventListener('click', () => {
+      closeEditModal();
+      showToast('บันทึกการแก้ไขเรียบร้อยแล้ว');
+    });
+    document.getElementById('editModal').addEventListener('click', (e) => {
+      if (e.target.id === 'editModal') closeEditModal();
+    });
+    document.getElementById('btnEditPrev').addEventListener('click', () => {
+      applyEditModalToState();
+      const idx = state.patients.findIndex((x) => x.id === editingPatientId);
+      if (idx > 0) openEditModal(state.patients[idx - 1].id);
+    });
+    document.getElementById('btnEditNext').addEventListener('click', () => {
+      applyEditModalToState();
+      const idx = state.patients.findIndex((x) => x.id === editingPatientId);
+      if (idx >= 0 && idx < state.patients.length - 1) openEditModal(state.patients[idx + 1].id);
+    });
+    document.getElementById('btnEditClearOptional').addEventListener('click', () => {
+      document.getElementById('editSendingNurse').value = '';
+      document.getElementById('editPickupTime').value = '';
+      applyEditModalToState();
+      showToast('ล้างช่องพยาบาลที่ส่งและเวลาไปรับของใบนี้แล้ว');
+    });
+    ['editWard', 'editDate', 'editName', 'editAge', 'editOperation', 'editDoctor', 'editSendingNurse', 'editPickupTime'].forEach((id) => {
+      document.getElementById(id).addEventListener('input', applyEditModalToState);
     });
 
     // Import modal events
@@ -2877,10 +3275,11 @@ html, body {
       renderImportPreview();
     });
 
-    // Keyboard shortcut: Esc closes modal
+    // Keyboard shortcut: Esc closes active modal
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !document.getElementById('importModal').hidden) {
-        closeImportModal();
+      if (e.key === 'Escape') {
+        if (!document.getElementById('editModal').hidden) closeEditModal();
+        else if (!document.getElementById('importModal').hidden) closeImportModal();
       }
     });
 

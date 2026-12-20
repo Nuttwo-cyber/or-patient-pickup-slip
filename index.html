@@ -145,13 +145,14 @@
 
       <div class="panel-header">
         <div class="panel-title-group">
-          <h2>รายชื่อผู้ป่วย</h2>
+          <h2>รายชื่อผู้ป่วย (แก้ไขได้ทุกช่อง)</h2>
           <span id="summaryPill" class="summary-pill">0 ราย • 0 แผ่น A4</span>
         </div>
         <div class="panel-tools">
           <button type="button" id="btnAddRow" class="btn-chip btn-chip-primary">+ เพิ่มผู้ป่วย</button>
           <button type="button" id="btnSelectAll" class="btn-chip">เลือกทั้งหมด</button>
           <button type="button" id="btnDeselectAll" class="btn-chip">ไม่เลือกทั้งหมด</button>
+          <button type="button" id="btnClearNurseTime" class="btn-chip" title="ล้างข้อมูลช่องพยาบาลที่ส่งและเวลาไปรับทุกรายให้กลับเป็นช่องว่าง">🧹 ล้างช่องพยาบาล/เวลา</button>
           <button type="button" id="btnExportCsv" class="btn-chip" title="ส่งออกรายชื่อปัจจุบันเป็นไฟล์ CSV เปิดใน Excel ได้">📤 ส่งออก CSV</button>
           <button type="button" id="btnClearAll" class="btn-chip btn-chip-danger">🗑 ล้างทั้งหมด</button>
         </div>
@@ -169,6 +170,8 @@
               <th class="col-age">อายุ</th>
               <th class="col-op">การผ่าตัด</th>
               <th class="col-doc">โดยแพทย์</th>
+              <th class="col-nurse" title="ไม่ดึงจาก Excel อัตโนมัติ แต่พิมพ์แก้ไขเพิ่มเองได้">พยาบาลที่ส่งผู้ป่วย <span class="th-opt">(เว้น/แก้ได้)</span></th>
+              <th class="col-time" title="ไม่ดึงจาก Excel อัตโนมัติ แต่พิมพ์แก้ไขเพิ่มเองได้">เวลาที่ไปรับผู้ป่วย <span class="th-opt">(เว้น/แก้ได้)</span></th>
               <th class="col-act">จัดการ</th>
             </tr>
           </thead>
@@ -176,7 +179,7 @@
         </table>
       </div>
       <div class="table-footer-note">
-        <span>💡 แก้ไขข้อความในตารางได้ทันที ระบบอัปเดตตัวอย่างใบรับ A4 ด้านล่างแบบเรียลไทม์ • ช่อง <strong>พยาบาลที่ส่งผู้ป่วย</strong> และ <strong>เวลาที่ไปรับผู้ป่วย</strong> จะถูกเว้นว่างไว้สำหรับเขียนด้วยมือทุกใบ</span>
+        <span>💡 <strong>แก้ไขได้ทุกข้อมูล:</strong> พิมพ์แก้ในตารางด้านบน, กดปุ่ม <strong>✏</strong> เพื่อเปิดหน้าต่างแก้ไขเต็มจอ หรือ<strong>คลิกแก้ข้อความบนเส้นประในตัวอย่างใบรับ A4 ด้านล่างได้โดยตรง</strong> (ตอนดึงจาก Excel ระบบจะยังคงเว้นว่างช่องพยาบาลที่ส่งและเวลาไปรับให้อัตโนมัติ)</span>
       </div>
     </section>
 
@@ -284,6 +287,67 @@
         <div class="modal-footer-right">
           <button type="button" id="btnCancelImport" class="btn btn-soft">ยกเลิก</button>
           <button type="button" id="btnConfirmImport" class="btn btn-primary" disabled>นำเข้าข้อมูล</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ FULL PATIENT EDIT MODAL (NO PRINT) ============ -->
+  <div id="editModal" class="modal-backdrop no-print" hidden role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+    <div class="modal-card modal-edit">
+      <div class="modal-header">
+        <div>
+          <h3 id="editModalTitle">✏ แก้ไขข้อมูลใบรับผู้ป่วย</h3>
+          <p id="editModalSub" class="modal-sub">แก้ไขได้ครบทั้ง 8 หัวข้อ (ปล่อยช่องพยาบาลที่ส่ง/เวลาไปรับว่างไว้ได้หากต้องการเขียนด้วยมือ)</p>
+        </div>
+        <button type="button" class="btn-icon-close" id="btnCloseEditModal" aria-label="ปิด">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="edit-form-grid">
+          <label class="edit-field">
+            <span>ตึกผู้ป่วย</span>
+            <input type="text" id="editWard" class="edit-input" placeholder="เช่น ศัลยกรรมชาย, ออร์โธปิดิกส์, ODS" />
+          </label>
+          <label class="edit-field">
+            <span>ว.ด.ป.</span>
+            <input type="text" id="editDate" class="edit-input" placeholder="เช่น 20 ธ.ค. 2569" />
+          </label>
+          <label class="edit-field">
+            <span>ชื่อผู้ป่วย</span>
+            <input type="text" id="editName" class="edit-input" placeholder="ชื่อ-นามสกุลผู้ป่วย" />
+          </label>
+          <label class="edit-field">
+            <span>อายุ</span>
+            <input type="text" id="editAge" class="edit-input" placeholder="เช่น 58 หรือ 58 ปี" />
+          </label>
+          <label class="edit-field edit-field-full">
+            <span>การผ่าตัด</span>
+            <input type="text" id="editOperation" class="edit-input" placeholder="ชื่อการผ่าตัด / หัตถการ" />
+          </label>
+          <label class="edit-field edit-field-full">
+            <span>โดยแพทย์</span>
+            <input type="text" id="editDoctor" class="edit-input" placeholder="ชื่อแพทย์ผู้ผ่าตัด" />
+          </label>
+          <label class="edit-field edit-field-optional">
+            <span>พยาบาลที่ส่งผู้ป่วย <small>(เว้นว่างได้ — ไม่ดึงจาก Excel อัตโนมัติ)</small></span>
+            <input type="text" id="editSendingNurse" class="edit-input" placeholder="เว้นว่างไว้เขียนด้วยมือ หรือพิมพ์ระบุที่นี่" />
+          </label>
+          <label class="edit-field edit-field-optional">
+            <span>เวลาที่ไปรับผู้ป่วย <small>(เว้นว่างได้ — ไม่ดึงจาก Excel อัตโนมัติ)</small></span>
+            <input type="text" id="editPickupTime" class="edit-input" placeholder="เช่น 08.30 น. (หรือเว้นว่างไว้เขียนด้วยมือ)" />
+          </label>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <div class="edit-nav-btns">
+          <button type="button" id="btnEditPrev" class="btn btn-soft">← รายก่อนหน้า</button>
+          <button type="button" id="btnEditNext" class="btn btn-soft">รายถัดไป →</button>
+        </div>
+        <div class="modal-footer-right">
+          <button type="button" id="btnEditClearOptional" class="btn btn-soft" title="ล้างเฉพาะช่องพยาบาลที่ส่งและเวลาไปรับของใบนี้">ล้างพยาบาล/เวลา</button>
+          <button type="button" id="btnSaveEditModal" class="btn btn-primary">✓ บันทึกและปิด</button>
         </div>
       </div>
     </div>

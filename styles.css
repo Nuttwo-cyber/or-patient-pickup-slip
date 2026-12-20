@@ -485,7 +485,7 @@ html, body {
 .patient-table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 860px;
+  min-width: 1120px;
 }
 
 .patient-table thead th {
@@ -497,9 +497,21 @@ html, body {
   font-size: 12.5px;
   font-weight: 700;
   text-align: left;
-  padding: 8px 8px;
+  padding: 8px 7px;
   border-bottom: 1px solid var(--border-strong);
   white-space: nowrap;
+}
+
+.patient-table thead th.col-nurse,
+.patient-table thead th.col-time {
+  background: #fef9c3;
+  color: #713f12;
+}
+
+.th-opt {
+  font-weight: 400;
+  font-size: 11px;
+  opacity: 0.85;
 }
 
 .patient-table tbody td {
@@ -525,13 +537,23 @@ html, body {
   text-align: center;
 }
 
-.patient-table th.col-ward { width: 14%; }
-.patient-table th.col-date { width: 12%; }
-.patient-table th.col-name { width: 19%; }
-.patient-table th.col-age { width: 7%; }
-.patient-table th.col-op { width: 22%; }
-.patient-table th.col-doc { width: 15%; }
-.patient-table th.col-act { width: 92px; text-align: center; }
+.patient-table th.col-ward { width: 11%; }
+.patient-table th.col-date { width: 9.5%; }
+.patient-table th.col-name { width: 15%; }
+.patient-table th.col-age { width: 5.5%; }
+.patient-table th.col-op { width: 18%; }
+.patient-table th.col-doc { width: 12%; }
+.patient-table th.col-nurse { width: 11%; }
+.patient-table th.col-time { width: 9%; }
+.patient-table th.col-act { width: 116px; text-align: center; }
+
+.cell-input.cell-optional {
+  background: rgba(254, 249, 195, 0.25);
+}
+
+.cell-input.cell-optional:focus {
+  background: #ffffff;
+}
 
 .cell-input {
   width: 100%;
@@ -838,6 +860,122 @@ html, body {
 
 .slip-val.val-xs {
   font-size: 0.78em;
+}
+
+/* Direct click-to-edit on Live A4 Preview (screen only) */
+#livePreviewPages .slip-card[data-patient-id]:hover {
+  background: rgba(239, 246, 255, 0.42);
+}
+
+#livePreviewPages .slip-val[contenteditable="true"] {
+  cursor: text;
+  border-radius: 3px;
+  min-height: 1.15em;
+  transition: background 0.12s, box-shadow 0.12s;
+}
+
+#livePreviewPages .slip-val[contenteditable="true"]:hover {
+  background: rgba(186, 230, 253, 0.45);
+}
+
+#livePreviewPages .slip-val[contenteditable="true"]:focus {
+  outline: none;
+  background: #eff6ff;
+  box-shadow: 0 0 0 1.5px #0f4c81;
+}
+
+.slip-edit-trigger {
+  position: absolute;
+  top: 1.2mm;
+  right: 1.5mm;
+  z-index: 4;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #93c5fd;
+  background: rgba(239, 246, 255, 0.94);
+  color: #0c365c;
+  font-family: var(--ui-font);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, background 0.15s;
+}
+
+#livePreviewPages .slip-card:hover .slip-edit-trigger,
+#livePreviewPages .slip-card:focus-within .slip-edit-trigger {
+  opacity: 1;
+}
+
+.slip-edit-trigger:hover {
+  background: #0f4c81;
+  color: #ffffff;
+  border-color: #0f4c81;
+}
+
+/* Full Edit Modal */
+.modal-card.modal-edit {
+  max-width: 680px;
+}
+
+.edit-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 14px;
+}
+
+.edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--navy-900);
+}
+
+.edit-field small {
+  font-weight: 400;
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.edit-field-full {
+  grid-column: 1 / -1;
+}
+
+.edit-field-optional {
+  background: #fefce8;
+  border: 1px dashed #eab308;
+  border-radius: 8px;
+  padding: 9px 10px;
+}
+
+.edit-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: #ffffff;
+  color: var(--text-main);
+  font-family: inherit;
+  font-size: 14px;
+}
+
+.edit-input:focus {
+  outline: none;
+  border-color: var(--navy-800);
+  box-shadow: 0 0 0 3px rgba(15, 76, 129, 0.16);
+}
+
+.edit-nav-btns {
+  display: flex;
+  gap: 6px;
+}
+
+@media (max-width: 620px) {
+  .edit-form-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* =========================================================
