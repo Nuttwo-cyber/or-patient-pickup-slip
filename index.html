@@ -51,15 +51,22 @@
 
   <!-- ============ QUICK DROPZONE & SETTINGS TOOLBAR (NO PRINT) ============ -->
   <section class="toolbar no-print" aria-label="ตั้งค่าใบรับผู้ป่วยและการพิมพ์">
-    <div class="toolbar-group">
-      <label class="field-inline">
-        <span>ว.ด.ป. กลาง</span>
-        <input type="date" id="defaultDateInput" class="input-sm" />
-      </label>
+    <div class="toolbar-group toolbar-date-group">
+      <span class="toolbar-label">ว.ด.ป. กลาง</span>
+      <div class="thai-date-control" title="คลิกเพื่อเลือก ว.ด.ป. จากปฏิทิน">
+        <button type="button" id="defaultDateDisplay" class="date-thai-pill" title="คลิกเพื่อเปิดปฏิทินเลือก ว.ด.ป.">20/12/2569</button>
+        <button type="button" id="btnPickDefaultDate" class="btn-cal-trigger" title="เปิดปฏิทินเลือก ว.ด.ป.">📅 เลือกปฏิทิน</button>
+        <input type="date" id="defaultDateInput" class="date-picker-anchor" aria-label="เลือกปฏิทิน ว.ด.ป. กลาง" />
+      </div>
       <div class="quick-btns">
         <button type="button" id="btnDateToday" class="btn-mini">วันนี้</button>
         <button type="button" id="btnDateTomorrow" class="btn-mini">พรุ่งนี้</button>
       </div>
+      <button type="button" id="btnApplyDateAll" class="btn-chip btn-chip-teal" title="นำ ว.ด.ป. ที่เลือกไปใช้กับผู้ป่วยทุกรายในตารางทันที">✓ ใช้วันที่นี้ทั้งหมด</button>
+      <label class="check-inline" title="เมื่อเปลี่ยนวันที่ในปฏิทินกลาง จะอัปเดต ว.ด.ป. ของผู้ป่วยทุกรายทันทีโดยอัตโนมัติ">
+        <input type="checkbox" id="autoApplyDateCheck" />
+        <span>ใช้วันที่นี้กับทุกรายทันทีที่เปลี่ยน</span>
+      </label>
       <label class="field-inline">
         <span>รูปแบบวันที่</span>
         <select id="dateFormatSelect" class="input-sm">
@@ -69,7 +76,6 @@
           <option value="long_th">20 ธันวาคม 2569</option>
         </select>
       </label>
-      <button type="button" id="btnApplyDateAll" class="btn-chip" title="นำ ว.ด.ป. กลางไปเติมในช่อง ว.ด.ป. ของทุกรายการ">เติม ว.ด.ป. ทุกราย</button>
     </div>
 
     <div class="toolbar-divider"></div>
@@ -265,7 +271,12 @@
 
             <label class="check-inline" title="ถ้าไฟล์ Excel ไม่มีคอลัมน์ ว.ด.ป. หรือแถวนั้นว่าง ให้เติม ว.ด.ป. กลางอัตโนมัติ">
               <input type="checkbox" id="importFallbackDate" checked />
-              <span>เติม ว.ด.ป. กลางอัตโนมัติเมื่อว่าง</span>
+              <span>เติม ว.ด.ป. กลางเมื่อว่าง</span>
+            </label>
+
+            <label class="check-inline" title="ใช้ ว.ด.ป. ที่เลือกจากปฏิทินกลางแทนวันที่เดิมในไฟล์ Excel ทุกแถว">
+              <input type="checkbox" id="importOverrideDate" />
+              <span>ใช้วันที่ปฏิทินกลางแทนทุกแถว (<strong id="importDefaultDateHint">20/12/2569</strong>)</span>
             </label>
           </div>
           <div class="import-opts-right">
@@ -274,7 +285,7 @@
         </div>
 
         <div id="importNotice" class="import-notice" hidden>
-          ℹ ระบบจะปรับรูปแบบอัตโนมัติ: <strong>ว.ด.ป.</strong> เป็นวัน/เดือน/ปี, <strong>อายุ</strong> แสดงเฉพาะหน่วยหลัก (ปี / เดือน / วัน), <strong>ตึกผู้ป่วย</strong> ดึงเฉพาะตึกที่อยู่ไม่รวมแผนก และเว้นว่าง <strong>พยาบาลที่ส่งผู้ป่วย</strong> กับ <strong>เวลาที่ไปรับผู้ป่วย</strong> ไว้เสมอ
+          ℹ ระบบจะปรับรูปแบบอัตโนมัติ: <strong>ว.ด.ป.</strong> เป็นวัน/เดือน/ปี (พ.ศ.), <strong>อายุ</strong> แสดงเฉพาะหน่วยหลัก (ปี / เดือน / วัน), <strong>ตึกผู้ป่วย</strong> ดึงเฉพาะตึกผู้ป่วยใน (ตัดชื่อแผนกออก และผู้ป่วยนอก/OPD/ODS จะเว้นว่างอัตโนมัติ) และเว้นว่าง <strong>พยาบาลที่ส่งผู้ป่วย</strong> กับ <strong>เวลาที่ไปรับผู้ป่วย</strong> ไว้เสมอ
         </div>
 
         <div id="importPreviewWrap" class="import-preview-wrap" hidden>
@@ -307,12 +318,21 @@
         <div class="edit-form-grid">
           <label class="edit-field">
             <span>ตึกผู้ป่วย</span>
-            <input type="text" id="editWard" class="edit-input" placeholder="เช่น ศัลยกรรมชาย, ออร์โธปิดิกส์, ODS" />
+            <input type="text" id="editWard" class="edit-input" placeholder="เช่น ศัลยกรรมชาย, ตึก 5 ชั้น 3 (ผู้ป่วยนอกให้เว้นว่าง)" />
           </label>
-          <label class="edit-field">
-            <span>ว.ด.ป.</span>
-            <input type="text" id="editDate" class="edit-input" placeholder="เช่น 20/12/2569" />
-          </label>
+          <div class="edit-field">
+            <label for="editDate">ว.ด.ป.</label>
+            <div class="edit-date-row">
+              <input type="text" id="editDate" class="edit-input" placeholder="เช่น 20/12/2569" />
+              <div class="edit-date-picker-wrap">
+                <button type="button" id="btnEditPickDate" class="btn btn-soft btn-edit-cal" title="เลือก ว.ด.ป. จากปฏิทิน">📅 เลือกปฏิทิน</button>
+                <input type="date" id="editDatePicker" class="date-picker-anchor" tabindex="-1" aria-label="เลือกปฏิทิน ว.ด.ป." />
+              </div>
+            </div>
+            <div class="edit-date-actions">
+              <button type="button" id="btnEditApplyDateAll" class="btn-chip btn-chip-teal" title="นำ ว.ด.ป. ในช่องนี้ไปใช้กับผู้ป่วยทุกรายทันที">✓ ใช้วันที่นี้ทั้งหมด</button>
+            </div>
+          </div>
           <label class="edit-field">
             <span>ชื่อผู้ป่วย</span>
             <input type="text" id="editName" class="edit-input" placeholder="ชื่อ-นามสกุลผู้ป่วย" />

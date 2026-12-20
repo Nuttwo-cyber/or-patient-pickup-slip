@@ -68,6 +68,66 @@
     return formatDateParts(d, m, y, fmt);
   }
 
+  function toValidatedISODate(yearVal, month, day) {
+    let ceYear = yearVal;
+    if (ceYear >= 2400) ceYear -= 543;
+    if (ceYear < 1900 || ceYear > 2200 || month < 1 || month > 12 || day < 1 || day > 31) return '';
+    const dt = new Date(Date.UTC(ceYear, month - 1, day));
+    if (dt.getUTCFullYear() !== ceYear || dt.getUTCMonth() + 1 !== month || dt.getUTCDate() !== day) return '';
+    return `${String(ceYear).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
+
+  function thaiDateToISO(str) {
+    const s = String(str ?? '').trim();
+    if (!s) return '';
+
+    // ISO YYYY-MM-DD (CE or BE)
+    const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/);
+    if (iso) {
+      return toValidatedISODate(parseInt(iso[1], 10), parseInt(iso[2], 10), parseInt(iso[3], 10));
+    }
+
+    // DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY, DD/MM/YY (BE or CE)
+    const dmy = s.match(/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2}|\d{4})(?:\s+.*)?$/);
+    if (dmy) {
+      const d = parseInt(dmy[1], 10);
+      const m = parseInt(dmy[2], 10);
+      let y = parseInt(dmy[3], 10);
+      if (y < 100) y = y >= 43 ? (2500 + y) : (2000 + y);
+      return toValidatedISODate(y, m, d);
+    }
+
+    // Thai short/long month names e.g. "20 ธ.ค. 2569", "20 ธันวาคม 2569", "20 ธ.ค. 69"
+    const thMatch = s.match(/^(\d{1,2})\s+([ก-๙.]+)\s+(\d{2}|\d{4})$/);
+    if (thMatch) {
+      const d = parseInt(thMatch[1], 10);
+      const monTxt = thMatch[2].trim();
+      let y = parseInt(thMatch[3], 10);
+      if (y < 100) y = y >= 43 ? (2500 + y) : (2000 + y);
+      let mIdx = THAI_MONTHS_SHORT.indexOf(monTxt);
+      if (mIdx < 0) mIdx = THAI_MONTHS_LONG.indexOf(monTxt);
+      if (mIdx >= 0) {
+        return toValidatedISODate(y, mIdx + 1, d);
+      }
+    }
+
+    return '';
+  }
+
+  function openNativeDatePicker(inputEl) {
+    if (!inputEl) return;
+    try {
+      if (typeof inputEl.showPicker === 'function') {
+        inputEl.showPicker();
+        return;
+      }
+    } catch {
+      // Fallback for browsers without showPicker or restricted gesture
+    }
+    inputEl.focus();
+    inputEl.click();
+  }
+
   function excelSerialToThaiDate(serial, fmt) {
     const num = Number(serial);
     if (!Number.isFinite(num) || num < 20000 || num > 90000) return String(serial ?? '');
@@ -176,34 +236,153 @@
     return simplifyAge(clean, true);
   }
 
-  // Extract ONLY the patient's ward/building — strip department/specialty names!
-  const EXPLICIT_DEPT_RE = /(แผนก|กลุ่มงาน|คลินิก|สาขาวิชา|สาขา|หน่วยงาน|department|dept\.?|clinic|specialty|spclty)/i;
-  const WARD_MARKER_RE = /(ตึก|หอผู้ป่วย|หอฯ|อาคาร|ชั้น|ห้องพิเศษ|ห้องพัก|ห้อง|พิเศษ|สามัญ|หลังคลอด|คลอด|ward|icu|nicu|picu|ccu|rcu|scu|er|lr|ods|or\b|^[0-9]+[ก-ฮa-zA-Z]?$)/i;
-  const PURE_DEPT_NAME_RE = /^(?:แผนก|กลุ่มงาน|คลินิก|สาขา|dept\.?|department)?\s*(?:ศัลยกรรม(?:ทั่วไป|ประสาท|ตกแต่ง|ทรวงอก|ทางเดินปัสสาวะ|เด็ก|กระดูก|กระดูกและข้อ)?|อายุรกรรม(?:ทั่วไป|หัวใจ|ประสาท)?|ออร์โธปิดิกส์|ออร์โธ|กระดูกและข้อ|สูติ[\-\s]*นรีเวช(?:กรรม)?|สูติกรรม|นรีเวช(?:กรรม)?|กุมารเวช(?:กรรม)?|จักษุ(?:วิทยา)?|หู[\s,]*คอ[\s,]*จมูก|โสต[\s]*ศอ[\s]*นาสิก|ทันตกรรม|วิสัญญี|เวชศาสตร์ฟื้นฟู|จิตเวช|ศัลย์|อายุร|med|medicine|surg|surgery|ortho|orthopedics?|ob[\-\s\/]*gyn|obs?|gyn|ped|pediatrics?|ent|eye|ophthalmology|uro|urology|neuro|cvt|plastic|dental)$/i;
+  // Extract ONLY the inpatient ward/building:
+  // - Outpatients / OPD / ODS / clinic / ER / blank placeholders / pure department alone -> "" (blank)
+  // - Inpatients WITH ward -> strip trailing/leading/delimited department names (even space-separated)
+  //   and strip redundant leading "ตึก" directly attached to a Thai ward name (keep "ตึก 5 ชั้น 3", "ตึก 3/1")
+  const EMPTY_WARD_RE = /^(?:[\-–—_.\/\\]+|ไม่มี|ไม่ระบุ|ไม่ทราบ|ว่าง|n\/?a|none|nil|null)$/i;
+  const EXPLICIT_DEPT_RE = /(?:แผนก|กลุ่มงาน|คลินิก|สาขาวิชา|สาขา|หน่วยงาน|department|dept\.?|clinic|specialty|spclty)/i;
+  const STRONG_INPATIENT_RE = /(?:ตึก|หอผู้ป่วย|หอฯ|อาคาร|ห้องพักผู้ป่วย|ห้องพิเศษ|ward\b|\b(?:n?icu|picu|ccu|sicu|micu|cicu|rcu|scu|lr)\b)/i;
+  const OUTPATIENT_RE = /(?:ผู้ป่วยนอก|คนไข้นอก|ผป\.?\s*นอก|แผนกผู้ป่วยนอก|คลินิก|ห้องตรวจ|หน่วยตรวจ|ห้องฉุกเฉิน|กลับบ้าน|one\s*day\s*surgery|day\s*surgery|day\s*case|same\s*day|walk[\s\-]*in|\b(?:opd|ods|er)\b)/i;
+  const OUTPATIENT_BUILDING_RE = /^(?:ตึก|อาคาร|หอฯ?)\s*(?:ผู้ป่วยนอก|คนไข้นอก|คลินิก|ห้องตรวจ|หน่วยตรวจ|ห้องฉุกเฉิน|\b(?:opd|ods|er)\b)/i;
+
+  const DEPT_CORE_ALT = [
+    'ศัลยกรรมกระดูกและข้อ',
+    'ศัลยกรรมทางเดินปัสสาวะ',
+    'ศัลยกรรมหัวใจและทรวงอก',
+    'ศัลยกรรมหลอดเลือด',
+    'ศัลยกรรมทั่วไป',
+    'ศัลยกรรมประสาท',
+    'ศัลยกรรมตกแต่ง',
+    'ศัลยกรรมทรวงอก',
+    'ศัลยกรรมกระดูก',
+    'ศัลยกรรมอุบัติเหตุ',
+    'ศัลยกรรมเด็ก',
+    'ศัลยกรรม',
+    'ศัลย์ทั่วไป',
+    'ศัลย์ประสาท',
+    'ศัลย์กระดูก',
+    'ศัลย์',
+    'อายุรกรรมทั่วไป',
+    'อายุรกรรมหัวใจ',
+    'อายุรกรรมประสาท',
+    'อายุรกรรมโรคไต',
+    'อายุรกรรม',
+    'อายุรศาสตร์',
+    'อายุร',
+    'ออร์โธปิดิกส์',
+    'ออร์โธปิติกส์',
+    'ออร์โธ',
+    'กระดูกและข้อ',
+    'สูติ[\\-\\s\\/]*นรีเวชกรรม',
+    'สูติ[\\-\\s\\/]*นรีเวช',
+    'สูติศาสตร์[\\-\\s\\/]*นรีเวชวิทยา',
+    'สูติกรรม',
+    'สูติ',
+    'นรีเวชกรรม',
+    'นรีเวชวิทยา',
+    'นรีเวช',
+    'กุมารเวชกรรม',
+    'กุมารเวชศาสตร์',
+    'กุมารเวช',
+    'ทารกแรกเกิด',
+    'จักษุวิทยา',
+    'จักษุ',
+    'โสต[\\s,]*ศอ[\\s,]*นาสิก(?:วิทยา)?',
+    'หู[\\s,]*คอ[\\s,]*จมูก',
+    'ทันตกรรม',
+    'วิสัญญีวิทยา',
+    'วิสัญญี',
+    'เวชศาสตร์ฟื้นฟู',
+    'เวชศาสตร์ฉุกเฉิน',
+    'อุบัติเหตุ(?:และ)?ฉุกเฉิน',
+    'จิตเวชศาสตร์',
+    'จิตเวช',
+    'รังสีวิทยา',
+    'ผิวหนัง',
+    'ผู้ป่วยนอก',
+    'ผู้ป่วยใน',
+    'general\\s+surgery',
+    'plastic\\s+surgery',
+    'neuro\\s*surgery',
+    'pediatric\\s+surgery',
+    'orthop(?:a?e)dics?',
+    'ob[\\-\\s\\/]*gyn(?:ecology)?',
+    'obstetrics?',
+    'gyn(?:a?e)cology',
+    'ophthalmology',
+    'otolaryngology',
+    'pediatrics?',
+    'paediatrics?',
+    'internal\\s+medicine',
+    'medicine',
+    'surgery',
+    'urology',
+    'neurology',
+    'cardiology',
+    'dentistry',
+    'dental',
+    'anesthesia',
+    'psychiatry',
+    'rehab(?:ilitation)?',
+    'surg\\.?',
+    'ortho\\.?',
+    'med\\.?',
+    'peds?\\.?',
+    'obs\\.?',
+    'gyn\\.?',
+    'ent',
+    'eye',
+    'uro',
+    'cvt',
+    'neuro',
+    'plastic',
+    'opd',
+    'ods'
+  ].join('|');
+
+  const DEPT_PREFIX_OPT = '(?:(?:แผนก|กลุ่มงาน|คลินิก|สาขาวิชา|สาขา|หน่วยงาน|ฝ่าย|งาน|department(?:\\s+of)?|dept\\.?|clinic|specialty|spclty)\\s*)?';
+  const PURE_DEPT_NAME_RE = new RegExp(`^${DEPT_PREFIX_OPT}(?:${DEPT_CORE_ALT})$`, 'i');
+  const TRAILING_SPACE_DEPT_RE = new RegExp(`\\s+(${DEPT_PREFIX_OPT}(?:${DEPT_CORE_ALT}))$`, 'i');
+  const LEADING_SPACE_DEPT_RE = new RegExp(`^${DEPT_PREFIX_OPT}(?:${DEPT_CORE_ALT})\\s+(?=(?:ตึก|หอผู้ป่วย|หอฯ|อาคาร|ห้องพิเศษ|ห้องพัก|ward\\b|(?:n?icu|picu|ccu|sicu|micu|cicu|rcu|scu|lr)\\b))`, 'i');
+  const BARE_GENERIC_WARD_RE = /^(?:ตึก|หอผู้ป่วย|หอฯ|อาคาร|ห้องพัก|ห้องพิเศษ|ward|icu)$/i;
+  const WARD_MARKER_RE = /(?:ตึก|หอผู้ป่วย|หอฯ|อาคาร|ชั้น|ห้องพิเศษ|ห้องพัก|ห้องคลอด|ชาย|หญิง|พิเศษ|สามัญ|หลังคลอด|คลอด|สงฆ์|วิกฤต|สังเกตอาการ|เด็ก\s*(?:โต|เล็ก|ชาย|หญิง|\d+)|ward\b|\b(?:n?icu|picu|ccu|sicu|micu|cicu|rcu|scu|lr)\b|\d+[ก-ฮa-zA-Z]?|\d+\/\d+)/i;
+
+  function isOutpatientSegment(seg) {
+    const t = String(seg ?? '').trim();
+    if (!t || EMPTY_WARD_RE.test(t)) return true;
+    if (OUTPATIENT_BUILDING_RE.test(t)) return true;
+    if (OUTPATIENT_RE.test(t) && !STRONG_INPATIENT_RE.test(t)) return true;
+    return false;
+  }
 
   function isDepartmentSegment(seg) {
     const t = String(seg ?? '').trim();
     if (!t) return true;
-    if (EXPLICIT_DEPT_RE.test(t) && !/(ตึก|หอผู้ป่วย|หอฯ|อาคาร|ward)/i.test(t)) return true;
-    if (PURE_DEPT_NAME_RE.test(t) && !/(ตึก|หอผู้ป่วย|หอฯ|อาคาร|ชั้น|ชาย|หญิง|พิเศษ|สามัญ|\d|ward|icu|nicu|picu|ccu|ods)/i.test(t)) {
-      return true;
-    }
+    if (isOutpatientSegment(t)) return true;
+    if (EXPLICIT_DEPT_RE.test(t) && !STRONG_INPATIENT_RE.test(t)) return true;
+    if (PURE_DEPT_NAME_RE.test(t) && !STRONG_INPATIENT_RE.test(t)) return true;
     return false;
   }
 
   function extractWardOnly(raw) {
     let s = String(raw ?? '').replace(/\s+/g, ' ').trim();
-    if (!s) return '';
+    if (!s || EMPTY_WARD_RE.test(s)) return '';
 
-    // 1. Remove parenthetical department tags like "(แผนกศัลยกรรม)" or "(ศัลยกรรม)" when ward text exists outside
+    // 0. Outpatients / OPD / ODS / clinics / ER without an explicit inpatient ward -> blank
+    if (OUTPATIENT_BUILDING_RE.test(s) && !/[\/|:,]|\s+[\-–—]\s+/.test(s)) return '';
+    if (OUTPATIENT_RE.test(s) && !STRONG_INPATIENT_RE.test(s)) return '';
+
+    // 1. Remove parenthetical department/outpatient tags like "(แผนกกุมารเวชกรรม)" or "(ศัลยกรรม)" when ward text exists outside
     s = s.replace(/\s*[\(\[（]([^\)\]）]+)[\)\]）]/g, (match, inner, offset, full) => {
       const outside = (full.slice(0, offset) + full.slice(offset + match.length)).trim();
       if (!outside) return match;
-      if (EXPLICIT_DEPT_RE.test(inner) || PURE_DEPT_NAME_RE.test(inner.trim())) {
+      if (isDepartmentSegment(inner.trim())) {
         return '';
       }
       return match;
     }).replace(/\s+/g, ' ').trim();
+    if (!s || EMPTY_WARD_RE.test(s)) return '';
 
     // 2. Split on separators: "|", ":", ",", spaced dashes (" - ", " – ", " — "), or "/" NOT between digits (keeps "ตึก 3/1")
     const parts = s
@@ -218,37 +397,65 @@
       .filter(Boolean);
 
     if (parts.length > 1) {
-      // Remove any explicit or pure department segments
       const nonDept = parts.filter((p) => !isDepartmentSegment(p));
-      if (nonDept.length > 0 && nonDept.length < parts.length) {
+      if (nonDept.length === 0) return '';
+      if (nonDept.length < parts.length) {
         s = nonDept.join(' ');
       } else {
-        // If one segment clearly marks a building/ward and others don't, keep only ward segments
-        const wardMarked = parts.filter((p) => WARD_MARKER_RE.test(p) && !EXPLICIT_DEPT_RE.test(p));
+        const wardMarked = parts.filter((p) => WARD_MARKER_RE.test(p) && !isDepartmentSegment(p));
         if (wardMarked.length > 0 && wardMarked.length < parts.length) {
           s = wardMarked.join(' ');
         }
       }
     }
 
-    // 3. Handle inline department prefix/suffix without separator (e.g. "ตึก 4 ชั้น 2 แผนกศัลยกรรม" or "แผนกศัลยกรรม ตึก 4 ชั้น 2")
+    // 3. Handle inline explicit department prefix/suffix without separator (e.g. "ตึก 4 ชั้น 2 แผนกศัลยกรรม" or "แผนกศัลยกรรม ตึก 4 ชั้น 2")
     if (EXPLICIT_DEPT_RE.test(s)) {
       const idx = s.search(EXPLICIT_DEPT_RE);
       if (idx > 0) {
         const before = s.slice(0, idx).replace(/[\s\/\-–—:,(\[]+$/, '').trim();
         if (before) s = before;
       } else {
-        // Department is at the start -> keep from the first ward/building marker onward
-        const afterMatch = s.match(/(ตึก|หอผู้ป่วย|หอฯ|อาคาร|ชั้น|ห้องพิเศษ|พิเศษ|สามัญ|ward|icu|nicu|picu|ccu|er|lr|ods).*$/i);
+        const afterMatch = s.match(/(?:ตึก|หอผู้ป่วย|หอฯ|อาคาร|ชั้น|ห้องพิเศษ|ห้องพัก|พิเศษ|สามัญ|ward\b|\b(?:n?icu|picu|ccu|sicu|micu|cicu|rcu|scu|lr)\b).*$/i);
         if (afterMatch) {
           s = afterMatch[0].trim();
+        } else {
+          return '';
         }
       }
+    }
+
+    // 4. Strip leading space-separated pure department before an explicit ward marker
+    if (LEADING_SPACE_DEPT_RE.test(s)) {
+      s = s.replace(LEADING_SPACE_DEPT_RE, '').trim();
+    }
+
+    // 5. Strip trailing space-separated department name(s), keeping ICU qualifiers like "ICU ศัลยกรรม"
+    for (let guard = 0; guard < 3; guard++) {
+      const m = s.match(TRAILING_SPACE_DEPT_RE);
+      if (!m) break;
+      const before = s.slice(0, m.index).trim();
+      if (!before || BARE_GENERIC_WARD_RE.test(before)) break;
+      s = before;
     }
 
     s = s.replace(/^[\s\/\-–—:,]+|[\s\/\-–—:,]+$/g, '').trim();
     if (s.endsWith(')') && !s.includes('(')) s = s.slice(0, -1).trim();
     if (s.endsWith(']') && !s.includes('[')) s = s.slice(0, -1).trim();
+    if (!s || EMPTY_WARD_RE.test(s)) return '';
+
+    // 6. Check inpatient status BEFORE stripping redundant leading "ตึก"
+    if (isOutpatientSegment(s)) return '';
+    const hasExplicitWardPrefix = STRONG_INPATIENT_RE.test(s);
+    if (!hasExplicitWardPrefix && (EXPLICIT_DEPT_RE.test(s) || PURE_DEPT_NAME_RE.test(s))) {
+      return '';
+    }
+
+    // 7. Strip redundant leading "ตึก" directly attached to a Thai ward name (keep "ตึก 5 ชั้น 3", "ตึก 3/1")
+    if (/^ตึก[ก-๙]/.test(s) && !/^ตึก(?:ที่|ชั้น|ผู้ป่วย)/.test(s)) {
+      s = s.slice('ตึก'.length).trim();
+    }
+
     return s;
   }
 
@@ -293,6 +500,7 @@
       settings: {
         settingsVersion: CURRENT_SETTINGS_VERSION,
         defaultDate: getLocalISODate(0),
+        autoApplyDate: false,
         dateFormat: 'slash_th',
         layoutMode: '1x6',
         fontSize: '13.5',
@@ -554,6 +762,13 @@
 
   function syncToolbarFromState() {
     document.getElementById('defaultDateInput').value = state.settings.defaultDate;
+    const formattedDefault = formatISODateThai(state.settings.defaultDate, state.settings.dateFormat) || 'เลือกวันที่';
+    const displayEl = document.getElementById('defaultDateDisplay');
+    if (displayEl) displayEl.textContent = formattedDefault;
+    const importHintEl = document.getElementById('importDefaultDateHint');
+    if (importHintEl) importHintEl.textContent = formattedDefault;
+    const autoApplyEl = document.getElementById('autoApplyDateCheck');
+    if (autoApplyEl) autoApplyEl.checked = !!state.settings.autoApplyDate;
     document.getElementById('dateFormatSelect').value = state.settings.dateFormat;
     document.getElementById('layoutModeSelect').value = state.settings.layoutMode;
     document.getElementById('fontSizeSelect').value = state.settings.fontSize;
@@ -563,6 +778,26 @@
     document.getElementById('boldValueCheck').checked = !!state.settings.boldValues;
     document.getElementById('previewZoomSelect').value = state.settings.previewZoom;
     updateDynamicPageRule();
+  }
+
+  function applyDefaultDateToAll(silentIfEmpty = false) {
+    const inputEl = document.getElementById('defaultDateInput');
+    if (inputEl && inputEl.value) {
+      state.settings.defaultDate = inputEl.value;
+    }
+    const formatted = formatISODateThai(state.settings.defaultDate, state.settings.dateFormat);
+    if (!formatted) {
+      if (!silentIfEmpty) showToast('กรุณาเลือก ว.ด.ป. กลางก่อน');
+      return;
+    }
+    if (state.patients.length === 0) {
+      if (!silentIfEmpty) showToast('ยังไม่มีรายชื่อผู้ป่วยในตาราง');
+      return;
+    }
+    state.patients.forEach((p) => { p.date = formatted; });
+    saveState('อัปเดต ว.ด.ป. ทุกรายแล้ว');
+    renderAll();
+    showToast(`ใช้ ว.ด.ป. "${formatted}" กับทุกรายแล้ว (${state.patients.length} ราย)`);
   }
 
   function renderTable() {
@@ -589,8 +824,16 @@
           <input type="checkbox" class="row-select-chk" ${p.selected ? 'checked' : ''} aria-label="เลือกพิมพ์รายที่ ${idx + 1}" />
         </td>
         <td class="col-no">${idx + 1}</td>
-        <td><input type="text" class="cell-input" data-field="ward" value="${escapeHtml(p.ward)}" placeholder="เช่น ตึกศัลยกรรมชาย" /></td>
-        <td><input type="text" class="cell-input" data-field="date" value="${escapeHtml(p.date)}" placeholder="เช่น 20/12/2569" /></td>
+        <td><input type="text" class="cell-input" data-field="ward" value="${escapeHtml(p.ward)}" placeholder="เว้นว่างได้ (ผู้ป่วยนอก)" /></td>
+        <td class="col-date-cell">
+          <div class="date-cell-wrap">
+            <input type="text" class="cell-input cell-date-text" data-field="date" value="${escapeHtml(p.date)}" placeholder="เช่น 20/12/2569" />
+            <div class="row-date-btn-wrap">
+              <button type="button" class="btn-row-cal" data-act="pick-date" title="เลือก ว.ด.ป. จากปฏิทิน" aria-label="เลือกปฏิทินรายที่ ${idx + 1}">📅</button>
+              <input type="date" class="row-date-picker" value="${escapeHtml(thaiDateToISO(p.date))}" tabindex="-1" aria-label="ปฏิทิน ว.ด.ป. รายที่ ${idx + 1}" />
+            </div>
+          </div>
+        </td>
         <td><input type="text" class="cell-input" data-field="name" value="${escapeHtml(p.name)}" placeholder="ชื่อ-นามสกุลผู้ป่วย" /></td>
         <td><input type="text" class="cell-input" data-field="age" value="${escapeHtml(p.age)}" placeholder="เช่น 1 ปี / 8 เดือน" /></td>
         <td><input type="text" class="cell-input" data-field="operation" value="${escapeHtml(p.operation)}" placeholder="ชื่อการผ่าตัด" /></td>
@@ -642,6 +885,10 @@
         ${buildSheetHtml(chunk, true)}
       </div>
     `).join('');
+
+    // Keep #printArea synchronized at all times so Ctrl+P and headless --print-to-pdf print cleanly
+    printModeOverride = null;
+    syncPrintArea('selected');
   }
 
   function renderAll() {
@@ -653,12 +900,26 @@
   // =========================================================
   // PRINTING
   // =========================================================
-  function printSlips(mode) {
+  let printModeOverride = null;
+
+  function syncPrintArea(mode = 'selected') {
     updateDynamicPageRule();
     const printArea = document.getElementById('printArea');
+    if (!printArea) return;
     if (mode === 'blank') {
       const pages = buildA4Pages([], true);
       printArea.innerHTML = pages.map((chunk) => buildSheetHtml(chunk, false)).join('');
+      return;
+    }
+    const selected = getSelectedPatients();
+    const pages = buildA4Pages(selected, state.settings.padBlank);
+    printArea.innerHTML = pages.map((chunk) => buildSheetHtml(chunk, false)).join('');
+  }
+
+  function printSlips(mode) {
+    if (mode === 'blank') {
+      printModeOverride = 'blank';
+      syncPrintArea('blank');
       window.print();
       return;
     }
@@ -668,8 +929,8 @@
       showToast('ยังไม่มีรายชื่อที่เลือก — หากต้องการพิมพ์ใบเปล่า กดปุ่ม "พิมพ์ใบเปล่า (6 ใบ)"');
       return;
     }
-    const pages = buildA4Pages(selected, state.settings.padBlank);
-    printArea.innerHTML = pages.map((chunk) => buildSheetHtml(chunk, false)).join('');
+    printModeOverride = 'selected';
+    syncPrintArea('selected');
     window.print();
   }
 
@@ -1171,6 +1432,8 @@
     const hasHeader = document.getElementById('importHasHeader').checked;
     const mode = document.getElementById('importModeSelect').value;
     const useFallbackDate = document.getElementById('importFallbackDate').checked;
+    const overrideAllDatesEl = document.getElementById('importOverrideDate');
+    const overrideAllDates = !!(overrideAllDatesEl && overrideAllDatesEl.checked);
     const startIdx = hasHeader ? (parseInt(document.getElementById('importHeaderRowSelect').value, 10) || 0) + 1 : 0;
     const defaultDateFormatted = formatISODateThai(state.settings.defaultDate, state.settings.dateFormat);
 
@@ -1222,7 +1485,9 @@
       }
 
       if (!hasAnyData(p)) return;
-      if (!p.date && useFallbackDate && defaultDateFormatted) {
+      if (overrideAllDates && defaultDateFormatted) {
+        p.date = defaultDateFormatted;
+      } else if (!p.date && useFallbackDate && defaultDateFormatted) {
         p.date = defaultDateFormatted;
       }
       imported.push(p);
@@ -1282,6 +1547,10 @@
   }
 
   function openImportModal(focusPaste = false) {
+    const importHintEl = document.getElementById('importDefaultDateHint');
+    if (importHintEl) {
+      importHintEl.textContent = formatISODateThai(state.settings.defaultDate, state.settings.dateFormat) || '20/12/2569';
+    }
     document.getElementById('importModal').hidden = false;
     if (focusPaste) document.getElementById('pasteInput').focus();
   }
@@ -1325,12 +1594,12 @@
     const todayTh = formatISODateThai(state.settings.defaultDate, state.settings.dateFormat) || '20/12/2569';
     const rows = [
       ['ตึกผู้ป่วย', 'ว.ด.ป.', 'ชื่อผู้ป่วย', 'อายุ', 'การผ่าตัด', 'โดยแพทย์'],
-      ['ตึกศัลยกรรมชาย', todayTh, 'นายสมชาย ตัวอย่างดี', '58 ปี', 'Laparoscopic Cholecystectomy', 'นพ.กิตติพงศ์ ใจดี'],
-      ['ตึกศัลยกรรมหญิง', todayTh, 'นางสมหญิง ทดสอบระบบ', '45 ปี', 'Thyroidectomy', 'พญ.สุภาพร รักษาดี'],
-      ['ตึกออร์โธปิดิกส์', todayTh, 'นายวิชัย สุขสันต์', '67 ปี', 'Total Knee Arthroplasty (Rt)', 'นพ.ธนกร มั่นคง'],
-      ['ตึกกุมารเวชกรรม', todayTh, 'ด.ช.ต้นกล้า ร่าเริง', '1 ปี', 'Inguinal Herniorrhaphy', 'นพ.ปิยะวัฒน์ เก่งกล้า'],
-      ['ตึกกุมารเวชกรรม', todayTh, 'ด.ญ.ใบบัว น่ารัก', '8 เดือน', 'Circumcision / Exploration', 'นพ.ปิยะวัฒน์ เก่งกล้า'],
-      ['NICU', todayTh, 'ด.ช.แรกเกิด ตัวอย่าง', '14 วัน', 'Pyloromyotomy', 'นพ.กิตติพงศ์ ใจดี']
+      ['ศัลยกรรมชาย', todayTh, 'นายสมชาย ตัวอย่างดี', '58 ปี', 'Laparoscopic Cholecystectomy', 'นพ.กิตติพงศ์ ใจดี'],
+      ['ศัลยกรรมหญิง', todayTh, 'นางสมหญิง ทดสอบระบบ', '45 ปี', 'Subtotal Thyroidectomy', 'พญ.สุภาพร รักษาดี'],
+      ['ตึก 5 ชั้น 3', todayTh, 'นายวิชัย สุขสันต์', '67 ปี', 'ORIF with Plate & Screw (Rt Tibia)', 'นพ.ธนกร มั่นคง'],
+      ['หอผู้ป่วยเด็ก 2', todayTh, 'ด.ช.ต้นกล้า ร่าเริง', '1 ปี', 'Tonsillectomy & Adenoidectomy', 'นพ.ปิยะวัฒน์ เก่งกล้า'],
+      ['NICU', todayTh, 'ด.ญ.ใบบัว น่ารัก', '8 เดือน', 'Inguinal Herniorrhaphy', 'พญ.นภัสสร แสงทอง'],
+      ['', todayTh, 'ด.ช.แรกเกิด ตัวอย่าง', '14 วัน', 'Frenulotomy', 'นพ.กิตติพงศ์ ใจดี']
     ];
     const csv = '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
     downloadFile('ตัวอย่างข้อมูล_ใบรับผู้ป่วย.csv', csv, 'text/csv;charset=utf-8');
@@ -1364,16 +1633,16 @@
     }
     const d = formatISODateThai(state.settings.defaultDate, state.settings.dateFormat) || '20/12/2569';
     state.patients = [
-      { id: uid(), selected: true, ward: 'ตึกศัลยกรรมชาย', date: d, name: 'นายสมชาย ตัวอย่างดี', age: '58 ปี', operation: 'Laparoscopic Cholecystectomy', doctor: 'นพ.กิตติพงศ์ ใจดี', sendingNurse: '', pickupTime: '' },
-      { id: uid(), selected: true, ward: 'ตึกศัลยกรรมหญิง', date: d, name: 'นางสมหญิง ทดสอบระบบ', age: '45 ปี', operation: 'Subtotal Thyroidectomy', doctor: 'พญ.สุภาพร รักษาดี', sendingNurse: '', pickupTime: '' },
-      { id: uid(), selected: true, ward: 'ตึกออร์โธปิดิกส์', date: d, name: 'นายวิชัย สุขสันต์', age: '67 ปี', operation: 'ORIF with Plate & Screw (Rt Tibia)', doctor: 'นพ.ธนกร มั่นคง', sendingNurse: '', pickupTime: '' },
-      { id: uid(), selected: true, ward: 'ตึกกุมารเวชกรรม', date: d, name: 'ด.ช.ต้นกล้า ร่าเริง', age: '1 ปี', operation: 'Tonsillectomy & Adenoidectomy', doctor: 'นพ.ปิยะวัฒน์ เก่งกล้า', sendingNurse: '', pickupTime: '' },
-      { id: uid(), selected: true, ward: 'ตึกกุมารเวชกรรม', date: d, name: 'ด.ญ.ใบบัว น่ารัก', age: '8 เดือน', operation: 'Inguinal Herniorrhaphy', doctor: 'พญ.นภัสสร แสงทอง', sendingNurse: '', pickupTime: '' },
-      { id: uid(), selected: true, ward: 'NICU', date: d, name: 'ด.ช.แรกเกิด ตัวอย่าง', age: '14 วัน', operation: 'Pyloromyotomy', doctor: 'นพ.กิตติพงศ์ ใจดี', sendingNurse: '', pickupTime: '' }
+      { id: uid(), selected: true, ward: 'ศัลยกรรมชาย', date: d, name: 'นายสมชาย ตัวอย่างดี', age: '58 ปี', operation: 'Laparoscopic Cholecystectomy', doctor: 'นพ.กิตติพงศ์ ใจดี', sendingNurse: '', pickupTime: '' },
+      { id: uid(), selected: true, ward: 'ศัลยกรรมหญิง', date: d, name: 'นางสมหญิง ทดสอบระบบ', age: '45 ปี', operation: 'Subtotal Thyroidectomy', doctor: 'พญ.สุภาพร รักษาดี', sendingNurse: '', pickupTime: '' },
+      { id: uid(), selected: true, ward: 'ตึก 5 ชั้น 3', date: d, name: 'นายวิชัย สุขสันต์', age: '67 ปี', operation: 'ORIF with Plate & Screw (Rt Tibia)', doctor: 'นพ.ธนกร มั่นคง', sendingNurse: '', pickupTime: '' },
+      { id: uid(), selected: true, ward: 'หอผู้ป่วยเด็ก 2', date: d, name: 'ด.ช.ต้นกล้า ร่าเริง', age: '1 ปี', operation: 'Tonsillectomy & Adenoidectomy', doctor: 'นพ.ปิยะวัฒน์ เก่งกล้า', sendingNurse: '', pickupTime: '' },
+      { id: uid(), selected: true, ward: 'NICU', date: d, name: 'ด.ญ.ใบบัว น่ารัก', age: '8 เดือน', operation: 'Inguinal Herniorrhaphy', doctor: 'พญ.นภัสสร แสงทอง', sendingNurse: '', pickupTime: '' },
+      { id: uid(), selected: true, ward: '', date: d, name: 'ด.ช.แรกเกิด ตัวอย่าง', age: '14 วัน', operation: 'Frenulotomy', doctor: 'นพ.กิตติพงศ์ ใจดี', sendingNurse: '', pickupTime: '' }
     ];
     saveState('โหลดตัวอย่าง 6 รายแล้ว');
     renderAll();
-    showToast('โหลดข้อมูลตัวอย่างจำลอง 6 ราย (เต็ม 1 แผ่น A4) เรียบร้อยแล้ว');
+    showToast('โหลดข้อมูลตัวอย่างจำลอง 6 ราย (ผู้ป่วยใน 5 ราย + ผู้ป่วยนอกเว้นตึก 1 ราย) เรียบร้อยแล้ว');
   }
 
   // =========================================================
@@ -1388,6 +1657,10 @@
     document.getElementById('editModalTitle').textContent = `✏ แก้ไขข้อมูลใบรับผู้ป่วย — รายที่ ${idx + 1} / ${state.patients.length}`;
     document.getElementById('editWard').value = p.ward || '';
     document.getElementById('editDate').value = p.date || '';
+    const editDatePicker = document.getElementById('editDatePicker');
+    if (editDatePicker) {
+      editDatePicker.value = thaiDateToISO(p.date) || state.settings.defaultDate || '';
+    }
     document.getElementById('editName').value = p.name || '';
     document.getElementById('editAge').value = p.age || '';
     document.getElementById('editOperation').value = p.operation || '';
@@ -1470,21 +1743,47 @@
     });
 
     // Toolbar controls
-    document.getElementById('defaultDateInput').addEventListener('change', (e) => {
+    const defaultDateInput = document.getElementById('defaultDateInput');
+    const openDefaultCalendar = () => {
+      defaultDateInput.value = state.settings.defaultDate || getLocalISODate(0);
+      openNativeDatePicker(defaultDateInput);
+    };
+    document.getElementById('defaultDateDisplay').addEventListener('click', openDefaultCalendar);
+    document.getElementById('btnPickDefaultDate').addEventListener('click', openDefaultCalendar);
+
+    defaultDateInput.addEventListener('change', (e) => {
       state.settings.defaultDate = e.target.value;
+      syncToolbarFromState();
       saveState();
+      if (state.settings.autoApplyDate && state.patients.length > 0) {
+        applyDefaultDateToAll(true);
+      }
     });
 
     document.getElementById('btnDateToday').addEventListener('click', () => {
       state.settings.defaultDate = getLocalISODate(0);
       syncToolbarFromState();
       saveState();
+      if (state.settings.autoApplyDate && state.patients.length > 0) {
+        applyDefaultDateToAll(true);
+      }
     });
 
     document.getElementById('btnDateTomorrow').addEventListener('click', () => {
       state.settings.defaultDate = getLocalISODate(1);
       syncToolbarFromState();
       saveState();
+      if (state.settings.autoApplyDate && state.patients.length > 0) {
+        applyDefaultDateToAll(true);
+      }
+    });
+
+    document.getElementById('autoApplyDateCheck').addEventListener('change', (e) => {
+      state.settings.autoApplyDate = e.target.checked;
+      saveState();
+      if (state.settings.autoApplyDate && state.patients.length > 0) {
+        applyDefaultDateToAll(true);
+      }
     });
 
     document.getElementById('dateFormatSelect').addEventListener('change', (e) => {
@@ -1498,19 +1797,7 @@
     });
 
     document.getElementById('btnApplyDateAll').addEventListener('click', () => {
-      const formatted = formatISODateThai(state.settings.defaultDate, state.settings.dateFormat);
-      if (!formatted) {
-        showToast('กรุณาเลือก ว.ด.ป. กลางก่อน');
-        return;
-      }
-      if (state.patients.length === 0) {
-        showToast('ยังไม่มีรายชื่อผู้ป่วยในตาราง');
-        return;
-      }
-      state.patients.forEach((p) => { p.date = formatted; });
-      saveState('อัปเดต ว.ด.ป. ทุกรายแล้ว');
-      renderAll();
-      showToast(`เติม ว.ด.ป. "${formatted}" ให้ทุกรายแล้ว`);
+      applyDefaultDateToAll(false);
     });
 
     document.getElementById('layoutModeSelect').addEventListener('change', (e) => {
@@ -1619,11 +1906,33 @@
       const p = state.patients.find((x) => x.id === tr.dataset.id);
       if (!p) return;
       p[inp.dataset.field] = inp.value;
+      if (inp.dataset.field === 'date') {
+        const rowPicker = tr.querySelector('.row-date-picker');
+        if (rowPicker) {
+          const iso = thaiDateToISO(inp.value);
+          if (iso) rowPicker.value = iso;
+        }
+      }
       saveState();
       renderPreviewAndCounts();
     });
 
     tbody.addEventListener('change', (e) => {
+      const picker = e.target.closest('.row-date-picker');
+      if (picker) {
+        if (!picker.value) return;
+        const tr = picker.closest('tr');
+        const p = state.patients.find((x) => x.id === tr.dataset.id);
+        if (!p) return;
+        const formatted = formatISODateThai(picker.value, state.settings.dateFormat);
+        if (!formatted) return;
+        p.date = formatted;
+        const txt = tr.querySelector('input[data-field="date"]');
+        if (txt) txt.value = formatted;
+        saveState('อัปเดต ว.ด.ป. แล้ว');
+        renderPreviewAndCounts();
+        return;
+      }
       const chk = e.target.closest('.row-select-chk');
       if (!chk) return;
       const tr = chk.closest('tr');
@@ -1643,6 +1952,14 @@
       const idx = state.patients.findIndex((x) => x.id === tr.dataset.id);
       if (idx < 0) return;
       const act = btn.dataset.act;
+      if (act === 'pick-date') {
+        const picker = tr.querySelector('.row-date-picker');
+        if (picker) {
+          picker.value = thaiDateToISO(state.patients[idx].date) || state.settings.defaultDate || getLocalISODate(0);
+          openNativeDatePicker(picker);
+        }
+        return;
+      }
       if (act === 'edit') {
         openEditModal(tr.dataset.id);
         return;
@@ -1690,6 +2007,11 @@
       if (rowEl) {
         const inp = rowEl.querySelector(`input[data-field="${field}"]`);
         if (inp && inp.value !== cleanVal) inp.value = cleanVal;
+        if (field === 'date') {
+          const rp = rowEl.querySelector('.row-date-picker');
+          const iso = thaiDateToISO(cleanVal);
+          if (rp && iso) rp.value = iso;
+        }
       }
       saveState('บันทึกการแก้ไขบนใบรับแล้ว');
     });
@@ -1730,6 +2052,11 @@
         if (rowEl) {
           const inp = rowEl.querySelector(`input[data-field="${field}"]`);
           if (inp && inp.value !== p[field]) inp.value = p[field];
+          if (field === 'date') {
+            const rp = rowEl.querySelector('.row-date-picker');
+            const iso = thaiDateToISO(p[field]);
+            if (rp && iso) rp.value = iso;
+          }
         }
         return;
       }
@@ -1763,7 +2090,55 @@
       showToast('ล้างช่องพยาบาลที่ส่งและเวลาไปรับของใบนี้แล้ว');
     });
     ['editWard', 'editDate', 'editName', 'editAge', 'editOperation', 'editDoctor', 'editSendingNurse', 'editPickupTime'].forEach((id) => {
-      document.getElementById(id).addEventListener('input', applyEditModalToState);
+      document.getElementById(id).addEventListener('input', (e) => {
+        if (id === 'editDate') {
+          const iso = thaiDateToISO(e.target.value);
+          const picker = document.getElementById('editDatePicker');
+          if (picker && iso) picker.value = iso;
+        }
+        applyEditModalToState();
+      });
+    });
+
+    document.getElementById('btnEditPickDate').addEventListener('click', () => {
+      const picker = document.getElementById('editDatePicker');
+      if (!picker) return;
+      picker.value = thaiDateToISO(document.getElementById('editDate').value) || state.settings.defaultDate || getLocalISODate(0);
+      openNativeDatePicker(picker);
+    });
+
+    document.getElementById('editDatePicker').addEventListener('change', (e) => {
+      if (!e.target.value) return;
+      const formatted = formatISODateThai(e.target.value, state.settings.dateFormat);
+      if (!formatted) return;
+      document.getElementById('editDate').value = formatted;
+      applyEditModalToState();
+    });
+
+    document.getElementById('btnEditApplyDateAll').addEventListener('click', () => {
+      let rawVal = document.getElementById('editDate').value.trim();
+      if (!rawVal) {
+        const pickerVal = document.getElementById('editDatePicker').value;
+        if (pickerVal) rawVal = formatISODateThai(pickerVal, state.settings.dateFormat);
+      }
+      if (!rawVal) {
+        showToast('กรุณาระบุหรือเลือก ว.ด.ป. ก่อน');
+        return;
+      }
+      const finalDate = normalizeImportedDate(rawVal, state.settings.dateFormat);
+      document.getElementById('editDate').value = finalDate;
+      const iso = thaiDateToISO(finalDate);
+      if (iso) {
+        document.getElementById('editDatePicker').value = iso;
+        state.settings.defaultDate = iso;
+      }
+      applyEditModalToState();
+      state.patients.forEach((p) => { p.date = finalDate; });
+      saveState('อัปเดต ว.ด.ป. ทุกรายแล้ว');
+      syncToolbarFromState();
+      renderTable();
+      renderPreviewAndCounts();
+      showToast(`ใช้ ว.ด.ป. "${finalDate}" กับทุกรายแล้ว (${state.patients.length} ราย)`);
     });
 
     // Import modal events
@@ -1831,6 +2206,16 @@
         if (!document.getElementById('editModal').hidden) closeEditModal();
         else if (!document.getElementById('importModal').hidden) closeImportModal();
       }
+    });
+
+    // Ensure Ctrl+P / native browser print always reflects latest state (while preserving blank-page print mode)
+    window.addEventListener('beforeprint', () => {
+      syncPrintArea(printModeOverride === 'blank' ? 'blank' : 'selected');
+    });
+    window.addEventListener('afterprint', () => {
+      const wasBlank = printModeOverride === 'blank';
+      printModeOverride = null;
+      if (wasBlank) syncPrintArea('selected');
     });
 
     // Register Service Worker for offline PWA support

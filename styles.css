@@ -267,6 +267,17 @@ html, body {
   background: var(--navy-900);
 }
 
+.btn-chip-teal {
+  background: var(--teal-600);
+  border-color: var(--teal-600);
+  color: #ffffff;
+}
+
+.btn-chip-teal:hover {
+  background: #0c5f76;
+  border-color: #0c5f76;
+}
+
 .btn-chip-danger {
   color: var(--danger);
   border-color: #fecaca;
@@ -316,6 +327,73 @@ html, body {
   width: 1px;
   height: 24px;
   background: var(--border);
+}
+
+.toolbar-label {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.thai-date-control {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  border: 1.5px solid var(--navy-800);
+  border-radius: 7px;
+  background: #ffffff;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(15, 76, 129, 0.1);
+}
+
+.date-thai-pill {
+  border: none;
+  background: #f0f9ff;
+  color: var(--navy-900);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  padding: 4px 10px;
+  cursor: pointer;
+  min-width: 96px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.date-thai-pill:hover {
+  background: #e0f2fe;
+}
+
+.btn-cal-trigger {
+  border: none;
+  border-left: 1px solid #bae6fd;
+  background: #ffffff;
+  color: var(--navy-800);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.btn-cal-trigger:hover {
+  background: #eff6ff;
+}
+
+.date-picker-anchor {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
 }
 
 .field-inline {
@@ -485,7 +563,7 @@ html, body {
 .patient-table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 1120px;
+  min-width: 1160px;
 }
 
 .patient-table thead th {
@@ -538,14 +616,65 @@ html, body {
 }
 
 .patient-table th.col-ward { width: 11%; }
-.patient-table th.col-date { width: 9.5%; }
-.patient-table th.col-name { width: 15%; }
+.patient-table th.col-date { width: 11.5%; min-width: 130px; }
+.patient-table th.col-name { width: 14.5%; }
 .patient-table th.col-age { width: 5.5%; }
-.patient-table th.col-op { width: 18%; }
-.patient-table th.col-doc { width: 12%; }
-.patient-table th.col-nurse { width: 11%; }
-.patient-table th.col-time { width: 9%; }
+.patient-table th.col-op { width: 17%; }
+.patient-table th.col-doc { width: 11.5%; }
+.patient-table th.col-nurse { width: 10.5%; }
+.patient-table th.col-time { width: 8.5%; }
 .patient-table th.col-act { width: 116px; text-align: center; }
+
+.date-cell-wrap {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.date-cell-wrap .cell-date-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.row-date-btn-wrap {
+  position: relative;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+}
+
+.btn-row-cal {
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: #f0f9ff;
+  color: var(--navy-800);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.btn-row-cal:hover {
+  background: #dbeafe;
+  border-color: var(--navy-800);
+}
+
+.row-date-picker {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
 
 .cell-input.cell-optional {
   background: rgba(254, 249, 195, 0.25);
@@ -975,6 +1104,36 @@ html, body {
 .edit-nav-btns {
   display: flex;
   gap: 6px;
+}
+
+.edit-date-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.edit-date-row .edit-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.edit-date-picker-wrap {
+  position: relative;
+  flex-shrink: 0;
+  display: inline-flex;
+}
+
+.btn-edit-cal {
+  padding: 6px 10px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.edit-date-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
 }
 
 @media (max-width: 620px) {
