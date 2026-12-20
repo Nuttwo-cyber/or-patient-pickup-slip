@@ -1,0 +1,1454 @@
+(() => {
+  'use strict';
+
+  const STORAGE_KEY = 'or_patient_pickup_slip_v1';
+
+  const THAI_MONTHS_SHORT = [
+    'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
+    'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'
+  ];
+
+  const THAI_MONTHS_LONG = [
+    'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+    'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
+  ];
+
+  const FIELD_OPTIONS = [
+    { key: 'ignore', label: '— ไม่นำเข้า —' },
+    { key: 'ward', label: 'ตึกผู้ป่วย' },
+    { key: 'date', label: 'ว.ด.ป.' },
+    { key: 'name', label: 'ชื่อผู้ป่วย' },
+    { key: 'prefix', label: 'คำนำหน้า (รวมชื่อ)' },
+    { key: 'lastName', label: 'นามสกุล (รวมชื่อ)' },
+    { key: 'age', label: 'อายุ' },
+    { key: 'operation', label: 'การผ่าตัด' },
+    { key: 'doctor', label: 'โดยแพทย์' }
+  ];
+
+  // =========================================================
+  // HELPERS
+  // =========================================================
+  function uid() {
+    return 'p_' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function getLocalISODate(offsetDays = 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  function formatDateParts(day, month, yearCE, fmt) {
+    const beYear = yearCE >= 2400 ? yearCE : yearCE + 543;
+    const be2 = String(beYear).slice(-2);
+    const dd = String(day).padStart(2, '0');
+    const mm = String(month).padStart(2, '0');
+    if (fmt === 'slash_th') return `${dd}/${mm}/${beYear}`;
+    if (fmt === 'slash_th2') return `${dd}/${mm}/${be2}`;
+    if (fmt === 'long_th') return `${day} ${THAI_MONTHS_LONG[month - 1]} ${beYear}`;
+    return `${day} ${THAI_MONTHS_SHORT[month - 1]} ${beYear}`;
+  }
+
+  function formatISODateThai(isoStr, fmt) {
+    if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return '';
+    const [y, m, d] = isoStr.split('-').map((n) => parseInt(n, 10));
+    if (!y || m < 1 || m > 12 || d < 1 || d > 31) return '';
+    return formatDateParts(d, m, y, fmt);
+  }
+
+  function excelSerialToThaiDate(serial, fmt) {
+    const num = Number(serial);
+    if (!Number.isFinite(num) || num < 20000 || num > 90000) return String(serial ?? '');
+    // Excel epoch: 1899-12-30 (accounting for Excel's 1900 leap year bug)
+    const utcMs = Date.UTC(1899, 11, 30) + Math.floor(num) * 86400000;
+    const d = new Date(utcMs);
+    return formatDateParts(d.getUTCDate(), d.getUTCMonth() + 1, d.getUTCFullYear(), fmt);
+  }
+
+  function normalizeImportedDate(val, fmt) {
+    const s = String(val ?? '').trim();
+    if (!s) return '';
+    // Excel numeric serial (e.g. 46376)
+    if (/^\d{5}(\.\d+)?$/.test(s)) {
+      const n = parseFloat(s);
+      if (n >= 30000 && n <= 80000) return excelSerialToThaiDate(n, fmt);
+    }
+    // ISO YYYY-MM-DD
+    const iso = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/);
+    if (iso) {
+      const y = parseInt(iso[1], 10);
+      const m = parseInt(iso[2], 10);
+      const d = parseInt(iso[3], 10);
+      if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        return formatDateParts(d, m, y, fmt);
+      }
+    }
+    // DD/MM/YYYY or D/M/YYYY (CE 1900-2200 -> convert to BE)
+    const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    if (dmy) {
+      const d = parseInt(dmy[1], 10);
+      const m = parseInt(dmy[2], 10);
+      const y = parseInt(dmy[3], 10);
+      if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+        return formatDateParts(d, m, y, fmt);
+      }
+    }
+    return s;
+  }
+
+  function formatAgeDisplay(ageStr, showUnit) {
+    const clean = String(ageStr ?? '').trim();
+    if (!clean) return '';
+    if (!showUnit) return clean;
+    if (/[ก-๙a-zA-Z]/.test(clean)) return clean;
+    return `${clean} ปี`;
+  }
+
+  function emptyPatient(defaultDate = '') {
+    return {
+      id: uid(),
+      selected: true,
+      ward: '',
+      date: defaultDate,
+      name: '',
+      age: '',
+      operation: '',
+      doctor: ''
+    };
+  }
+
+  function hasAnyData(p) {
+    if (!p) return false;
+    return ['ward', 'date', 'name', 'age', 'operation', 'doctor']
+      .some((k) => String(p[k] ?? '').trim() !== '');
+  }
+
+  function getValueSizeClass(text, maxNormal, maxCompact) {
+    const len = String(text ?? '').trim().length;
+    if (len > maxCompact) return ' val-xs';
+    if (len > maxNormal) return ' val-compact';
+    return '';
+  }
+
+  // =========================================================
+  // STATE
+  // =========================================================
+  function createDefaultState() {
+    return {
+      version: 1,
+      patients: [],
+      settings: {
+        defaultDate: getLocalISODate(0),
+        dateFormat: 'short_th',
+        layoutMode: '1x6',
+        fontSize: '16',
+        cutLine: 'dashed',
+        padBlank: true,
+        ageUnit: true,
+        boldValues: false,
+        previewZoom: '0.9'
+      }
+    };
+  }
+
+  function loadState() {
+    const def = createDefaultState();
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return def;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return def;
+      return {
+        version: 1,
+        patients: Array.isArray(parsed.patients) ? parsed.patients.map((p) => ({
+          id: p.id || uid(),
+          selected: p.selected !== false,
+          ward: String(p.ward ?? ''),
+          date: String(p.date ?? ''),
+          name: String(p.name ?? ''),
+          age: String(p.age ?? ''),
+          operation: String(p.operation ?? ''),
+          doctor: String(p.doctor ?? '')
+        })) : [],
+        settings: Object.assign({}, def.settings, parsed.settings || {})
+      };
+    } catch {
+      return def;
+    }
+  }
+
+  let state = loadState();
+  let toastTimer = null;
+
+  // Import modal working state
+  let importWorkbookSheets = []; // [{ name, rows }]
+  let importRawRows = [];
+  let importHeaderRowIdx = 0;
+  let importMapping = [];
+
+  function saveState(statusText = 'บันทึกอัตโนมัติแล้ว') {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const el = document.getElementById('saveStatus');
+      if (el) el.textContent = statusText;
+    } catch {
+      // Ignore quota or storage restrictions
+    }
+  }
+
+  function showToast(msg) {
+    const el = document.getElementById('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      el.hidden = true;
+    }, 3400);
+  }
+
+  // =========================================================
+  // SLIP & A4 PAGE HTML BUILDER
+  // (พยาบาลที่ส่งผู้ป่วย & เวลาที่ไปรับผู้ป่วย ALWAYS BLANK!)
+  // =========================================================
+  function buildSlipHtml(p) {
+    const isBlank = !p;
+    const is2x3 = state.settings.layoutMode === '2x3';
+    const ward = isBlank ? '' : String(p.ward ?? '').trim();
+    const date = isBlank ? '' : String(p.date ?? '').trim();
+    const name = isBlank ? '' : String(p.name ?? '').trim();
+    const age = isBlank ? '' : formatAgeDisplay(p.age, state.settings.ageUnit);
+    const op = isBlank ? '' : String(p.operation ?? '').trim();
+    const doc = isBlank ? '' : String(p.doctor ?? '').trim();
+
+    const wardCls = getValueSizeClass(ward, is2x3 ? 20 : 34, is2x3 ? 28 : 48);
+    const nameCls = getValueSizeClass(name, is2x3 ? 22 : 38, is2x3 ? 32 : 52);
+    const opCls = getValueSizeClass(op, is2x3 ? 34 : 58, is2x3 ? 48 : 80);
+    const docCls = getValueSizeClass(doc, is2x3 ? 32 : 54, is2x3 ? 46 : 74);
+
+    return `
+      <article class="slip-card">
+        <div class="slip-line">
+          <div class="slip-field field-ward">
+            <span class="slip-label">ตึกผู้ป่วย</span>
+            <span class="slip-fill"><span class="slip-val${wardCls}">${escapeHtml(ward)}</span></span>
+          </div>
+          <div class="slip-field field-date">
+            <span class="slip-label">ว.ด.ป.</span>
+            <span class="slip-fill"><span class="slip-val">${escapeHtml(date)}</span></span>
+          </div>
+        </div>
+
+        <div class="slip-line">
+          <div class="slip-field field-name">
+            <span class="slip-label">ชื่อผู้ป่วย</span>
+            <span class="slip-fill"><span class="slip-val${nameCls}">${escapeHtml(name)}</span></span>
+          </div>
+          <div class="slip-field field-age">
+            <span class="slip-label">อายุ</span>
+            <span class="slip-fill"><span class="slip-val">${escapeHtml(age)}</span></span>
+          </div>
+        </div>
+
+        <div class="slip-line">
+          <div class="slip-field">
+            <span class="slip-label">การผ่าตัด</span>
+            <span class="slip-fill"><span class="slip-val${opCls}">${escapeHtml(op)}</span></span>
+          </div>
+        </div>
+
+        <div class="slip-line">
+          <div class="slip-field">
+            <span class="slip-label">โดยแพทย์</span>
+            <span class="slip-fill"><span class="slip-val${docCls}">${escapeHtml(doc)}</span></span>
+          </div>
+        </div>
+
+        <div class="slip-line">
+          <div class="slip-field">
+            <span class="slip-label">พยาบาลที่ส่งผู้ป่วย</span>
+            <span class="slip-fill"></span>
+          </div>
+        </div>
+
+        <div class="slip-line">
+          <div class="slip-field">
+            <span class="slip-label">เวลาที่ไปรับผู้ป่วย</span>
+            <span class="slip-fill"></span>
+          </div>
+        </div>
+      </article>
+    `;
+  }
+
+  function buildA4Pages(slipsList, padToSix) {
+    const items = slipsList.slice();
+    if (items.length === 0) {
+      // Show 1 blank A4 page (6 blank slips) in preview when empty
+      for (let i = 0; i < 6; i++) items.push(null);
+    } else if (padToSix) {
+      const rem = items.length % 6;
+      if (rem !== 0) {
+        for (let i = 0; i < 6 - rem; i++) items.push(null);
+      }
+    }
+
+    const pages = [];
+    for (let i = 0; i < items.length; i += 6) {
+      const chunk = items.slice(i, i + 6);
+      // Always render 6 grid cells so slip heights stay strictly uniform (1/6 of A4)
+      while (chunk.length < 6) chunk.push(undefined);
+      pages.push(chunk);
+    }
+    return pages;
+  }
+
+  function buildSheetHtml(chunk) {
+    const layoutCls = state.settings.layoutMode === '2x3' ? 'layout-2x3' : 'layout-1x6';
+    const cutCls = `cut-${state.settings.cutLine}`;
+    const boldCls = state.settings.boldValues ? ' bold-values' : '';
+    const fontSize = `${state.settings.fontSize}pt`;
+
+    const cardsHtml = chunk.map((item) => {
+      if (item === undefined) {
+        return '<div class="slip-card slip-empty-spacer" aria-hidden="true"></div>';
+      }
+      return buildSlipHtml(item);
+    }).join('');
+
+    return `
+      <section class="a4-sheet ${layoutCls} ${cutCls}${boldCls}" style="--slip-font-size: ${fontSize};">
+        <div class="slips-grid">${cardsHtml}</div>
+      </section>
+    `;
+  }
+
+  function updateDynamicPageRule() {
+    const styleEl = document.getElementById('dynamicPageRule');
+    if (!styleEl) return;
+    if (state.settings.layoutMode === '2x3') {
+      styleEl.textContent = '@page { size: A4 landscape; margin: 6mm 8mm; }';
+    } else {
+      styleEl.textContent = '@page { size: A4 portrait; margin: 5mm 10mm; }';
+    }
+  }
+
+  // =========================================================
+  // RENDERING UI
+  // =========================================================
+  function getSelectedPatients() {
+    return state.patients.filter((p) => p.selected && hasAnyData(p));
+  }
+
+  function syncToolbarFromState() {
+    document.getElementById('defaultDateInput').value = state.settings.defaultDate;
+    document.getElementById('dateFormatSelect').value = state.settings.dateFormat;
+    document.getElementById('layoutModeSelect').value = state.settings.layoutMode;
+    document.getElementById('fontSizeSelect').value = state.settings.fontSize;
+    document.getElementById('cutLineSelect').value = state.settings.cutLine;
+    document.getElementById('padBlankCheck').checked = !!state.settings.padBlank;
+    document.getElementById('ageUnitCheck').checked = !!state.settings.ageUnit;
+    document.getElementById('boldValueCheck').checked = !!state.settings.boldValues;
+    document.getElementById('previewZoomSelect').value = state.settings.previewZoom;
+    updateDynamicPageRule();
+  }
+
+  function renderTable() {
+    const tbody = document.getElementById('patientTableBody');
+    const masterCheck = document.getElementById('masterCheck');
+
+    if (state.patients.length === 0) {
+      masterCheck.checked = false;
+      tbody.innerHTML = `
+        <tr class="empty-table-row">
+          <td colspan="9">
+            ยังไม่มีรายชื่อผู้ป่วย — ลากไฟล์ <strong>Excel (.xlsx / .xls / .csv)</strong> มาวางด้านบน กด <strong>วางจาก Excel</strong> หรือคลิก <strong>+ เพิ่มผู้ป่วย</strong> / <strong>ทดลอง 6 ราย</strong>
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    masterCheck.checked = state.patients.every((p) => p.selected);
+
+    tbody.innerHTML = state.patients.map((p, idx) => `
+      <tr data-id="${escapeHtml(p.id)}" class="${p.selected ? '' : 'row-unchecked'}">
+        <td class="col-chk">
+          <input type="checkbox" class="row-select-chk" ${p.selected ? 'checked' : ''} aria-label="เลือกพิมพ์รายที่ ${idx + 1}" />
+        </td>
+        <td class="col-no">${idx + 1}</td>
+        <td><input type="text" class="cell-input" data-field="ward" value="${escapeHtml(p.ward)}" placeholder="เช่น ศัลยกรรมชาย" /></td>
+        <td><input type="text" class="cell-input" data-field="date" value="${escapeHtml(p.date)}" placeholder="เช่น 20 ธ.ค. 2569" /></td>
+        <td><input type="text" class="cell-input" data-field="name" value="${escapeHtml(p.name)}" placeholder="ชื่อ-นามสกุลผู้ป่วย" /></td>
+        <td><input type="text" class="cell-input" data-field="age" value="${escapeHtml(p.age)}" placeholder="อายุ" /></td>
+        <td><input type="text" class="cell-input" data-field="operation" value="${escapeHtml(p.operation)}" placeholder="ชื่อการผ่าตัด" /></td>
+        <td><input type="text" class="cell-input" data-field="doctor" value="${escapeHtml(p.doctor)}" placeholder="ชื่อแพทย์ผู้ผ่าตัด" /></td>
+        <td class="col-act">
+          <div class="row-actions">
+            <button type="button" class="btn-row-ico" data-act="up" title="เลื่อนขึ้น" ${idx === 0 ? 'disabled' : ''}>↑</button>
+            <button type="button" class="btn-row-ico" data-act="down" title="เลื่อนลง" ${idx === state.patients.length - 1 ? 'disabled' : ''}>↓</button>
+            <button type="button" class="btn-row-ico" data-act="dup" title="ทำซ้ำใบนี้">⧉</button>
+            <button type="button" class="btn-row-ico del" data-act="del" title="ลบแถวนี้">✕</button>
+          </div>
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  function renderPreviewAndCounts() {
+    const selected = getSelectedPatients();
+    const pages = buildA4Pages(selected, state.settings.padBlank);
+    const totalPages = pages.length;
+    const printBadge = document.getElementById('printCountBadge');
+    const summaryPill = document.getElementById('summaryPill');
+    const previewMeta = document.getElementById('previewMeta');
+
+    printBadge.textContent = String(selected.length);
+
+    if (selected.length === 0) {
+      summaryPill.textContent = `${state.patients.length} ราย (เลือกพิมพ์ 0 ราย)`;
+      previewMeta.textContent = 'ตัวอย่างใบเปล่า 1 แผ่น A4 (6 ใบ)';
+    } else {
+      const rem = selected.length % 6;
+      const blankAdded = (state.settings.padBlank && rem !== 0) ? (6 - rem) : 0;
+      const padTxt = blankAdded > 0 ? ` + ใบเปล่า ${blankAdded} ใบ` : '';
+      summaryPill.textContent = `เลือกพิมพ์ ${selected.length} ราย • ${totalPages} แผ่น A4${padTxt}`;
+      previewMeta.textContent = `${totalPages} แผ่น A4 (${selected.length} ใบมีข้อมูล${padTxt})`;
+    }
+
+    const container = document.getElementById('livePreviewPages');
+    const zoom = parseFloat(state.settings.previewZoom) || 0.9;
+    container.style.transform = zoom === 1 ? '' : `scale(${zoom})`;
+
+    // Adjust wrapper bottom margin so CSS transform scale doesn't leave awkward scroll gaps
+    container.innerHTML = pages.map((chunk, idx) => `
+      <div class="preview-page-wrap">
+        <div class="preview-page-label">แผ่นที่ ${idx + 1} / ${totalPages} (${state.settings.layoutMode === '2x3' ? 'A4 แนวนอน 2×3' : 'A4 แนวตั้ง 1×6'})</div>
+        ${buildSheetHtml(chunk)}
+      </div>
+    `).join('');
+  }
+
+  function renderAll() {
+    syncToolbarFromState();
+    renderTable();
+    renderPreviewAndCounts();
+  }
+
+  // =========================================================
+  // PRINTING
+  // =========================================================
+  function printSlips(mode) {
+    updateDynamicPageRule();
+    const printArea = document.getElementById('printArea');
+    if (mode === 'blank') {
+      const pages = buildA4Pages([], true);
+      printArea.innerHTML = pages.map(buildSheetHtml).join('');
+      window.print();
+      return;
+    }
+
+    const selected = getSelectedPatients();
+    if (selected.length === 0) {
+      showToast('ยังไม่มีรายชื่อที่เลือก — หากต้องการพิมพ์ใบเปล่า กดปุ่ม "พิมพ์ใบเปล่า (6 ใบ)"');
+      return;
+    }
+    const pages = buildA4Pages(selected, state.settings.padBlank);
+    printArea.innerHTML = pages.map(buildSheetHtml).join('');
+    window.print();
+  }
+
+  // =========================================================
+  // SMART EXCEL / CSV / PASTE ENGINE
+  // =========================================================
+  function cleanImportedCell(val) {
+    let s = String(val ?? '').trim();
+    const m = s.match(/^="([\s\S]*)"$/);
+    if (m) s = m[1];
+    return s;
+  }
+
+  function parseDelimitedText(text) {
+    const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+    if (!normalized) return [];
+
+    const sample = normalized.split('\n').slice(0, 6).join('\n');
+    const tabCount = (sample.match(/\t/g) || []).length;
+    const commaCount = (sample.match(/,/g) || []).length;
+    const delimiter = tabCount > 0 ? '\t' : (commaCount > 0 ? ',' : '\t');
+
+    const rows = [];
+    let row = [];
+    let cell = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < normalized.length; i++) {
+      const ch = normalized[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (normalized[i + 1] === '"') {
+            cell += '"';
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          cell += ch;
+        }
+      } else {
+        if (ch === '"' && cell === '') {
+          inQuotes = true;
+        } else if (ch === delimiter) {
+          row.push(cleanImportedCell(cell));
+          cell = '';
+        } else if (ch === '\n') {
+          row.push(cleanImportedCell(cell));
+          if (row.some((c) => c !== '')) rows.push(row);
+          row = [];
+          cell = '';
+        } else {
+          cell += ch;
+        }
+      }
+    }
+    row.push(cleanImportedCell(cell));
+    if (row.some((c) => c !== '')) rows.push(row);
+    return rows;
+  }
+
+  async function decodeTextBytesSmart(arrayBuffer) {
+    const bytes = new Uint8Array(arrayBuffer);
+    if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+      return new TextDecoder('utf-8').decode(bytes.subarray(3));
+    }
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+      try {
+        return new TextDecoder('windows-874').decode(bytes);
+      } catch {
+        return new TextDecoder('utf-8').decode(bytes);
+      }
+    }
+  }
+
+  function isExcelDateFmtCode(numFmtId, customFormats) {
+    const id = parseInt(numFmtId, 10);
+    if ((id >= 14 && id <= 22) || (id >= 45 && id <= 47)) return true;
+    const code = customFormats.get(id);
+    if (!code) return false;
+    const cleaned = code.replace(/"[^"]*"/g, '').replace(/\[[^\]]*\]/g, '').toLowerCase();
+    return /[dy]/.test(cleaned) && /[md]/.test(cleaned);
+  }
+
+  // Zero-dependency Multi-Sheet XLSX Parser with Excel Date Detection
+  async function parseXlsxZeroDep(arrayBuffer) {
+    const bytes = new Uint8Array(arrayBuffer);
+    const view = new DataView(arrayBuffer);
+
+    let eocdOffset = -1;
+    const minOff = Math.max(0, bytes.length - 65557);
+    for (let i = bytes.length - 22; i >= minOff; i--) {
+      if (view.getUint32(i, true) === 0x06054b50) {
+        eocdOffset = i;
+        break;
+      }
+    }
+    if (eocdOffset < 0) throw new Error('โครงสร้างไฟล์ .xlsx ไม่ถูกต้อง');
+
+    const cdEntries = view.getUint16(eocdOffset + 10, true);
+    const cdOffset = view.getUint32(eocdOffset + 16, true);
+    const files = new Map();
+    const nameDecoder = new TextDecoder('utf-8');
+    let ptr = cdOffset;
+
+    for (let i = 0; i < cdEntries; i++) {
+      if (view.getUint32(ptr, true) !== 0x02014b50) break;
+      const method = view.getUint16(ptr + 10, true);
+      const compSize = view.getUint32(ptr + 20, true);
+      const nameLen = view.getUint16(ptr + 28, true);
+      const extraLen = view.getUint16(ptr + 30, true);
+      const commentLen = view.getUint16(ptr + 32, true);
+      const localHeaderOff = view.getUint32(ptr + 42, true);
+      const fileName = nameDecoder.decode(bytes.subarray(ptr + 46, ptr + 46 + nameLen));
+      files.set(fileName, { method, compSize, localHeaderOff });
+      ptr += 46 + nameLen + extraLen + commentLen;
+    }
+
+    async function readEntry(name) {
+      const normalizedName = name.replace(/^\/+/, '');
+      const entry = files.get(normalizedName);
+      if (!entry) return null;
+      const lh = entry.localHeaderOff;
+      if (view.getUint32(lh, true) !== 0x04034b50) return null;
+      const lhNameLen = view.getUint16(lh + 26, true);
+      const lhExtraLen = view.getUint16(lh + 28, true);
+      const dataStart = lh + 30 + lhNameLen + lhExtraLen;
+      const compressed = bytes.subarray(dataStart, dataStart + entry.compSize);
+
+      if (entry.method === 0) {
+        return new TextDecoder('utf-8').decode(compressed);
+      }
+      if (entry.method === 8) {
+        if (typeof DecompressionStream === 'undefined') {
+          throw new Error('เบราว์เซอร์ไม่รองรับ DecompressionStream กรุณาใช้ Chrome/Edge รุ่นใหม่ หรือบันทึกเป็น CSV');
+        }
+        const ds = new DecompressionStream('deflate-raw');
+        const writer = ds.writable.getWriter();
+        writer.write(compressed);
+        writer.close();
+        const outBuf = await new Response(ds.readable).arrayBuffer();
+        return new TextDecoder('utf-8').decode(outBuf);
+      }
+      throw new Error('ไม่รองรับวิธีบีบอัดในไฟล์ Excel นี้');
+    }
+
+    const xmlParser = new DOMParser();
+
+    // 1. Shared Strings
+    const sharedStrings = [];
+    const ssXml = await readEntry('xl/sharedStrings.xml');
+    if (ssXml) {
+      const doc = xmlParser.parseFromString(ssXml, 'application/xml');
+      const sis = doc.getElementsByTagName('si');
+      for (let i = 0; i < sis.length; i++) {
+        const ts = sis[i].getElementsByTagName('t');
+        let text = '';
+        for (let j = 0; j < ts.length; j++) text += ts[j].textContent || '';
+        sharedStrings.push(text);
+      }
+    }
+
+    // 2. Date style indices from xl/styles.xml
+    const dateStyleIndices = new Set();
+    const stylesXml = await readEntry('xl/styles.xml');
+    if (stylesXml) {
+      const sDoc = xmlParser.parseFromString(stylesXml, 'application/xml');
+      const customFmts = new Map();
+      const numFmts = sDoc.getElementsByTagName('numFmt');
+      for (let i = 0; i < numFmts.length; i++) {
+        const id = parseInt(numFmts[i].getAttribute('numFmtId') || '', 10);
+        const code = numFmts[i].getAttribute('formatCode') || '';
+        if (!Number.isNaN(id)) customFmts.set(id, code);
+      }
+      const cellXfs = sDoc.getElementsByTagName('cellXfs')[0];
+      if (cellXfs) {
+        const xfs = cellXfs.getElementsByTagName('xf');
+        for (let i = 0; i < xfs.length; i++) {
+          const nfId = xfs[i].getAttribute('numFmtId');
+          if (nfId && isExcelDateFmtCode(nfId, customFmts)) {
+            dateStyleIndices.add(i);
+          }
+        }
+      }
+    }
+
+    // 3. Workbook sheets + rels
+    const relMap = new Map();
+    const relsXml = await readEntry('xl/_rels/workbook.xml.rels');
+    if (relsXml) {
+      const rDoc = xmlParser.parseFromString(relsXml, 'application/xml');
+      const rels = rDoc.getElementsByTagName('Relationship');
+      for (let i = 0; i < rels.length; i++) {
+        const id = rels[i].getAttribute('Id');
+        let target = rels[i].getAttribute('Target') || '';
+        if (target && !target.startsWith('xl/') && !target.startsWith('/')) {
+          target = 'xl/' + target;
+        }
+        relMap.set(id, target.replace(/^\/+/, ''));
+      }
+    }
+
+    const sheetEntries = [];
+    const wbXml = await readEntry('xl/workbook.xml');
+    if (wbXml) {
+      const wbDoc = xmlParser.parseFromString(wbXml, 'application/xml');
+      const sNodes = wbDoc.getElementsByTagName('sheet');
+      for (let i = 0; i < sNodes.length; i++) {
+        const name = sNodes[i].getAttribute('name') || `Sheet${i + 1}`;
+        const rId = sNodes[i].getAttribute('r:id') || sNodes[i].getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id');
+        const path = relMap.get(rId) || `xl/worksheets/sheet${i + 1}.xml`;
+        if (files.has(path)) sheetEntries.push({ name, path });
+      }
+    }
+    if (sheetEntries.length === 0) {
+      for (const k of files.keys()) {
+        if (/^xl\/worksheets\/sheet\d+\.xml$/i.test(k)) {
+          sheetEntries.push({ name: k.split('/').pop().replace('.xml', ''), path: k });
+        }
+      }
+    }
+    if (sheetEntries.length === 0) throw new Error('ไม่พบแผ่นงาน (Worksheet) ในไฟล์ .xlsx');
+
+    function colRefToIndex(ref) {
+      const letters = (ref || '').replace(/\d+/g, '').toUpperCase();
+      let num = 0;
+      for (let i = 0; i < letters.length; i++) {
+        num = num * 26 + (letters.charCodeAt(i) - 64);
+      }
+      return Math.max(0, num - 1);
+    }
+
+    const resultSheets = [];
+    for (const se of sheetEntries) {
+      const sheetXml = await readEntry(se.path);
+      if (!sheetXml) continue;
+      const sheetDoc = xmlParser.parseFromString(sheetXml, 'application/xml');
+      const rowNodes = sheetDoc.getElementsByTagName('row');
+      const rows = [];
+
+      for (let r = 0; r < rowNodes.length; r++) {
+        const cNodes = rowNodes[r].getElementsByTagName('c');
+        const rowArr = [];
+        let fallbackCol = 0;
+
+        for (let c = 0; c < cNodes.length; c++) {
+          const cellNode = cNodes[c];
+          const ref = cellNode.getAttribute('r');
+          const colIdx = ref ? colRefToIndex(ref) : fallbackCol;
+          fallbackCol = colIdx + 1;
+
+          const type = cellNode.getAttribute('t');
+          const styleIdx = parseInt(cellNode.getAttribute('s') || '-1', 10);
+          let val = '';
+
+          if (type === 's') {
+            const vNode = cellNode.getElementsByTagName('v')[0];
+            const sIdx = vNode ? parseInt(vNode.textContent, 10) : -1;
+            val = sharedStrings[sIdx] ?? '';
+          } else if (type === 'inlineStr') {
+            const ts = cellNode.getElementsByTagName('t');
+            for (let j = 0; j < ts.length; j++) val += ts[j].textContent || '';
+          } else {
+            const vNode = cellNode.getElementsByTagName('v')[0];
+            val = vNode ? (vNode.textContent || '') : '';
+            if (val && !type && dateStyleIndices.has(styleIdx) && /^\d+(\.\d+)?$/.test(val)) {
+              val = excelSerialToThaiDate(parseFloat(val), state.settings.dateFormat);
+            }
+          }
+
+          while (rowArr.length < colIdx) rowArr.push('');
+          rowArr[colIdx] = cleanImportedCell(val);
+        }
+        if (rowArr.some((x) => x !== '')) rows.push(rowArr);
+      }
+      resultSheets.push({ name: se.name, rows });
+    }
+    return resultSheets;
+  }
+
+  async function parseExcelFile(file) {
+    const lower = file.name.toLowerCase();
+    const buf = await file.arrayBuffer();
+
+    if (lower.endsWith('.csv') || lower.endsWith('.tsv') || lower.endsWith('.txt')) {
+      const text = await decodeTextBytesSmart(buf);
+      return [{ name: file.name, rows: parseDelimitedText(text) }];
+    }
+
+    // Legacy .xls (BIFF8) requires SheetJS if online
+    if (lower.endsWith('.xls')) {
+      if (window.XLSX) {
+        const wb = window.XLSX.read(buf, { type: 'array', cellDates: false });
+        return wb.SheetNames.map((name) => {
+          const ws = wb.Sheets[name];
+          const aoa = window.XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
+          const cleanRows = aoa
+            .map((r) => r.map((c) => cleanImportedCell(c)))
+            .filter((r) => r.some((x) => x !== ''));
+          return { name, rows: cleanRows };
+        });
+      }
+      throw new Error('ไฟล์ .xls แบบเก่าจำเป็นต้องใช้อินเทอร์เน็ตเพื่อโหลดตัวอ่านไฟล์ หรือกรุณาเปิดใน Excel แล้วบันทึกเป็น .xlsx / .csv หรือคัดลอกวาง (Ctrl+V)');
+    }
+
+    // .xlsx -> Try zero-dependency parser first (works 100% offline), fallback to SheetJS if needed
+    try {
+      return await parseXlsxZeroDep(buf);
+    } catch (err) {
+      if (window.XLSX) {
+        const wb = window.XLSX.read(buf, { type: 'array', cellDates: false });
+        return wb.SheetNames.map((name) => {
+          const ws = wb.Sheets[name];
+          const aoa = window.XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' });
+          const cleanRows = aoa
+            .map((r) => r.map((c) => cleanImportedCell(c)))
+            .filter((r) => r.some((x) => x !== ''));
+          return { name, rows: cleanRows };
+        });
+      }
+      throw err;
+    }
+  }
+
+  // Smart column header recognition (STRICTLY IGNORES sending nurse & pick-up time!)
+  function guessColumnFieldFromHeader(text) {
+    const s = String(text ?? '').trim().toLowerCase().replace(/[\s._\-()]/g, '');
+    if (!s) return null;
+
+    // Explicitly block the two handwritten fields!
+    if (/(พยาบาลที่ส่ง|ผู้ส่งผู้ป่วย|พยาบาลผู้ส่ง|เวลาที่ไปรับ|เวลาไปรับ|เวลารับผู้ป่วย|sendingnurse|pickuptime)/.test(s)) {
+      return 'ignore';
+    }
+
+    if (/^(ตึกผู้ป่วย|ตึก|หอผู้ป่วย|ward|แผนก|ห้องพัก|dept|department)$/.test(s) || s.includes('ตึกผู้ป่วย') || s.includes('หอผู้ป่วย')) {
+      return 'ward';
+    }
+    if (/^(วดป|วันที่|วันที่ผ่าตัด|วันเดือนปี|date|opdate|surgerydate)$/.test(s) || s.includes('วันที่ผ่าตัด')) {
+      return 'date';
+    }
+    if (/^(คำนำหน้า|คำนำหน้าชื่อ|pname|title|prefix)$/.test(s)) {
+      return 'prefix';
+    }
+    if (/^(นามสกุล|สกุล|lname|lastname|surname)$/.test(s)) {
+      return 'lastName';
+    }
+    if (/^(ชื่อผู้ป่วย|ชื่อสกุล|ชื่อนามสกุล|ชื่อ|ผู้ป่วย|fname|firstname|name|patient|patientname|fullname)$/.test(s) || s.includes('ชื่อผู้ป่วย')) {
+      return 'name';
+    }
+    if (/^(อายุ|อายุปี|age|agey)$/.test(s)) {
+      return 'age';
+    }
+    if (/^(การผ่าตัด|ชื่อการผ่าตัด|ผ่าตัด|หัตถการ|รายการผ่าตัด|operation|procedure|surgery|op|opname)$/.test(s) || s.includes('การผ่าตัด')) {
+      return 'operation';
+    }
+    if (/^(โดยแพทย์|แพทย์|แพทย์ผู้ผ่าตัด|ศัลยแพทย์|หมอ|แพทย์เจ้าของไข้|surgeon|doctor|dr|physician|operator)$/.test(s) || s.includes('แพทย์')) {
+      return 'doctor';
+    }
+    return null;
+  }
+
+  function detectHeaderAndMapping(rows) {
+    if (!rows.length) return { hasHeader: false, headerRowIdx: 0, mapping: [] };
+    const maxCols = Math.max(...rows.map((r) => r.length));
+
+    // Scan first 10 rows to locate hospital header row (skips title banners)
+    let bestIdx = -1;
+    let bestScore = 0;
+    let bestGuesses = [];
+    const scanLimit = Math.min(rows.length, 10);
+
+    for (let r = 0; r < scanLimit; r++) {
+      const guesses = rows[r].map(guessColumnFieldFromHeader);
+      const validHits = guesses.filter((g) => g && g !== 'ignore').length;
+      if (validHits > bestScore) {
+        bestScore = validHits;
+        bestIdx = r;
+        bestGuesses = guesses;
+      }
+    }
+
+    if (bestScore >= 2) {
+      const mapping = [];
+      for (let c = 0; c < maxCols; c++) {
+        mapping.push((bestGuesses[c] && bestGuesses[c] !== 'ignore') ? bestGuesses[c] : 'ignore');
+      }
+      return { hasHeader: true, headerRowIdx: bestIdx, mapping };
+    }
+
+    // Fallback when no header row: default order matching the form fields
+    const defaults = maxCols >= 6
+      ? ['ward', 'date', 'name', 'age', 'operation', 'doctor']
+      : ['ward', 'name', 'age', 'operation', 'doctor'];
+    const mapping = [];
+    for (let c = 0; c < maxCols; c++) {
+      mapping.push(defaults[c] || 'ignore');
+    }
+    return { hasHeader: false, headerRowIdx: 0, mapping };
+  }
+
+  function loadImportRows(rows) {
+    importRawRows = rows || [];
+    const optsBar = document.getElementById('importOptionsBar');
+    const notice = document.getElementById('importNotice');
+    const previewWrap = document.getElementById('importPreviewWrap');
+    const confirmBtn = document.getElementById('btnConfirmImport');
+
+    if (!importRawRows.length) {
+      optsBar.hidden = true;
+      notice.hidden = true;
+      previewWrap.hidden = true;
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = 'นำเข้าข้อมูล';
+      return;
+    }
+
+    const detected = detectHeaderAndMapping(importRawRows);
+    importHeaderRowIdx = detected.headerRowIdx;
+    importMapping = detected.mapping;
+    document.getElementById('importHasHeader').checked = detected.hasHeader;
+
+    const headerSel = document.getElementById('importHeaderRowSelect');
+    const maxOpt = Math.min(importRawRows.length, 10);
+    headerSel.innerHTML = Array.from({ length: maxOpt }, (_, i) =>
+      `<option value="${i}" ${i === importHeaderRowIdx ? 'selected' : ''}>แถวที่ ${i + 1}</option>`
+    ).join('');
+
+    optsBar.hidden = false;
+    notice.hidden = false;
+    previewWrap.hidden = false;
+    renderImportPreview();
+  }
+
+  function renderImportPreview() {
+    const hasHeader = document.getElementById('importHasHeader').checked;
+    const headerRowSel = document.getElementById('importHeaderRowSelect');
+    headerRowSel.disabled = !hasHeader;
+    importHeaderRowIdx = hasHeader ? parseInt(headerRowSel.value, 10) || 0 : -1;
+
+    const startDataIdx = hasHeader ? importHeaderRowIdx + 1 : 0;
+    const dataCount = Math.max(0, importRawRows.length - startDataIdx);
+    const maxCols = importMapping.length;
+
+    document.getElementById('importCountSummary').textContent = `พร้อมนำเข้า ${dataCount} ราย`;
+    const confirmBtn = document.getElementById('btnConfirmImport');
+    confirmBtn.disabled = dataCount === 0;
+    confirmBtn.textContent = `นำเข้า ${dataCount} ราย`;
+
+    let thead = '<thead><tr><th style="width:42px;text-align:center;">แถว</th>';
+    for (let c = 0; c < maxCols; c++) {
+      const val = importMapping[c] || 'ignore';
+      const opts = FIELD_OPTIONS.map((o) =>
+        `<option value="${o.key}" ${val === o.key ? 'selected' : ''}>${escapeHtml(o.label)}</option>`
+      ).join('');
+      const activeCls = val !== 'ignore' ? ' mapped-active' : '';
+      thead += `<th><select data-col-map="${c}" class="${activeCls}">${opts}</select></th>`;
+    }
+    thead += '</tr></thead>';
+
+    const previewSlice = importRawRows.slice(0, 15);
+    let tbody = '<tbody>';
+    previewSlice.forEach((row, rIdx) => {
+      let trCls = '';
+      if (hasHeader && rIdx === importHeaderRowIdx) trCls = 'row-header-highlight';
+      else if (hasHeader && rIdx < importHeaderRowIdx) trCls = 'row-skipped';
+
+      tbody += `<tr class="${trCls}"><td style="text-align:center;color:#64748b;">${rIdx + 1}</td>`;
+      for (let c = 0; c < maxCols; c++) {
+        tbody += `<td>${escapeHtml(row[c] ?? '')}</td>`;
+      }
+      tbody += '</tr>';
+    });
+    if (importRawRows.length > 15) {
+      tbody += `<tr><td colspan="${maxCols + 1}" style="text-align:center;color:#64748b;">... และอีก ${importRawRows.length - 15} แถว ...</td></tr>`;
+    }
+    tbody += '</tbody>';
+
+    const table = document.getElementById('importPreviewTable');
+    table.innerHTML = thead + tbody;
+    table.querySelectorAll('select[data-col-map]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const col = parseInt(sel.dataset.colMap, 10);
+        importMapping[col] = sel.value;
+        sel.classList.toggle('mapped-active', sel.value !== 'ignore');
+      });
+    });
+  }
+
+  function executeImport() {
+    const hasHeader = document.getElementById('importHasHeader').checked;
+    const mode = document.getElementById('importModeSelect').value;
+    const useFallbackDate = document.getElementById('importFallbackDate').checked;
+    const startIdx = hasHeader ? (parseInt(document.getElementById('importHeaderRowSelect').value, 10) || 0) + 1 : 0;
+    const defaultDateFormatted = formatISODateThai(state.settings.defaultDate, state.settings.dateFormat);
+
+    const sourceRows = importRawRows.slice(startIdx);
+    const imported = [];
+
+    sourceRows.forEach((row) => {
+      const p = emptyPatient('');
+      let prefix = '';
+      let firstName = '';
+      let lastName = '';
+
+      importMapping.forEach((field, colIdx) => {
+        if (field === 'ignore' || row[colIdx] === undefined) return;
+        const val = String(row[colIdx]).trim();
+        if (!val) return;
+
+        if (field === 'prefix') {
+          prefix = val;
+        } else if (field === 'lastName') {
+          lastName = val;
+        } else if (field === 'name') {
+          firstName = firstName ? `${firstName} ${val}` : val;
+        } else if (field === 'date') {
+          p.date = normalizeImportedDate(val, state.settings.dateFormat);
+        } else if (field === 'ward' || field === 'age' || field === 'operation' || field === 'doctor') {
+          p[field] = p[field] ? `${p[field]} ${val}` : val;
+        }
+      });
+
+      // Combine prefix + name + lastName smoothly
+      if (prefix || firstName || lastName) {
+        let fullName = '';
+        if (prefix && firstName) {
+          // Thai prefixes like นาย, นาง, น.ส., ด.ช., ด.ญ. join without space or with natural spacing
+          fullName = /^(นาย|นาง|น\.ส\.|นางสาว|ด\.ช\.|ด\.ญ\.)$/.test(prefix)
+            ? `${prefix}${firstName}`
+            : `${prefix} ${firstName}`;
+        } else {
+          fullName = prefix || firstName;
+        }
+        if (lastName) fullName = fullName ? `${fullName} ${lastName}` : lastName;
+        p.name = fullName.trim();
+      }
+
+      if (!hasAnyData(p)) return;
+      if (!p.date && useFallbackDate && defaultDateFormatted) {
+        p.date = defaultDateFormatted;
+      }
+      imported.push(p);
+    });
+
+    if (imported.length === 0) {
+      showToast('ไม่พบข้อมูลผู้ป่วย กรุณาตรวจสอบการจับคู่คอลัมน์');
+      return;
+    }
+
+    if (mode === 'replace') {
+      state.patients = imported;
+    } else {
+      state.patients = state.patients.concat(imported);
+    }
+
+    closeImportModal();
+    saveState(`นำเข้า ${imported.length} รายแล้ว`);
+    renderAll();
+    showToast(`นำเข้า ${imported.length} รายเรียบร้อย (เว้นว่างช่องพยาบาลที่ส่งและเวลาไปรับอัตโนมัติ)`);
+  }
+
+  async function handlePickedFile(file) {
+    if (!file) return;
+    openImportModal();
+    document.getElementById('importFileName').textContent = `กำลังอ่านไฟล์ ${file.name}...`;
+    document.getElementById('pasteInput').value = '';
+
+    try {
+      const sheets = await parseExcelFile(file);
+      importWorkbookSheets = sheets;
+      document.getElementById('importFileName').textContent = `✓ ${file.name} (${sheets.length} ชีต)`;
+
+      const sheetRow = document.getElementById('sheetSelectorRow');
+      const sheetSel = document.getElementById('importSheetSelect');
+
+      if (sheets.length > 1) {
+        sheetRow.hidden = false;
+        const opts = sheets.map((s, idx) =>
+          `<option value="${idx}">${escapeHtml(s.name)} (${s.rows.length} แถว)</option>`
+        );
+        opts.push('<option value="all">📑 รวมทุกชีตเข้าด้วยกัน</option>');
+        sheetSel.innerHTML = opts.join('');
+        // Select first non-empty sheet automatically
+        const firstNonEmpty = sheets.findIndex((s) => s.rows.length > 0);
+        sheetSel.value = String(firstNonEmpty >= 0 ? firstNonEmpty : 0);
+        loadImportRows(sheets[firstNonEmpty >= 0 ? firstNonEmpty : 0].rows);
+      } else {
+        sheetRow.hidden = true;
+        loadImportRows(sheets[0] ? sheets[0].rows : []);
+      }
+    } catch (err) {
+      document.getElementById('importFileName').textContent = `✗ อ่านไฟล์ไม่สำเร็จ`;
+      loadImportRows([]);
+      alert('ไม่สามารถอ่านไฟล์นี้ได้:\n' + err.message);
+    }
+  }
+
+  function openImportModal(focusPaste = false) {
+    document.getElementById('importModal').hidden = false;
+    if (focusPaste) document.getElementById('pasteInput').focus();
+  }
+
+  function closeImportModal() {
+    document.getElementById('importModal').hidden = true;
+  }
+
+  function clearImportModal() {
+    importWorkbookSheets = [];
+    document.getElementById('modalFileInput').value = '';
+    document.getElementById('quickFileInput').value = '';
+    document.getElementById('importFileName').textContent = 'ยังไม่ได้เลือกไฟล์';
+    document.getElementById('sheetSelectorRow').hidden = true;
+    document.getElementById('pasteInput').value = '';
+    loadImportRows([]);
+  }
+
+  // =========================================================
+  // SAMPLE CSV / EXPORT CSV / DEMO DATA
+  // =========================================================
+  function csvCell(val) {
+    const s = String(val ?? '');
+    if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+    return s;
+  }
+
+  function downloadFile(filename, content, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function downloadSampleCsv() {
+    const todayTh = formatISODateThai(state.settings.defaultDate, state.settings.dateFormat) || '20 ธ.ค. 2569';
+    const rows = [
+      ['ตึกผู้ป่วย', 'ว.ด.ป.', 'ชื่อผู้ป่วย', 'อายุ', 'การผ่าตัด', 'โดยแพทย์'],
+      ['ศัลยกรรมชาย', todayTh, 'นายสมชาย ตัวอย่างดี', '58', 'Laparoscopic Cholecystectomy', 'นพ.กิตติพงศ์ ใจดี'],
+      ['ศัลยกรรมหญิง', todayTh, 'นางสมหญิง ทดสอบระบบ', '45', 'Thyroidectomy', 'พญ.สุภาพร รักษาดี'],
+      ['ออร์โธปิดิกส์', todayTh, 'นายวิชัย สุขสันต์', '67', 'Total Knee Arthroplasty (Rt)', 'นพ.ธนกร มั่นคง'],
+      ['สูติ-นรีเวช', todayTh, 'น.ส.กานดา ใจสงบ', '32', 'Cesarean Section', 'พญ.นภัสสร แสงทอง'],
+      ['หู คอ จมูก', todayTh, 'ด.ช.ต้นกล้า ร่าเริง', '8', 'Tonsillectomy & Adenoidectomy', 'นพ.ปิยะวัฒน์ เก่งกล้า'],
+      ['ODS', todayTh, 'นางมาลี แจ่มใส', '61', 'Hemorrhoidectomy', 'นพ.กิตติพงศ์ ใจดี']
+    ];
+    const csv = '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
+    downloadFile('ตัวอย่างข้อมูล_ใบรับผู้ป่วย.csv', csv, 'text/csv;charset=utf-8');
+    showToast('ดาวน์โหลดไฟล์ตัวอย่างแล้ว เปิดกรอกใน Excel ได้ทันที');
+  }
+
+  function exportCurrentCsv() {
+    if (state.patients.length === 0) {
+      showToast('ยังไม่มีรายชื่อผู้ป่วยสำหรับส่งออก');
+      return;
+    }
+    const header = ['ตึกผู้ป่วย', 'ว.ด.ป.', 'ชื่อผู้ป่วย', 'อายุ', 'การผ่าตัด', 'โดยแพทย์'];
+    const lines = [header.join(',')];
+    state.patients.forEach((p) => {
+      lines.push([p.ward, p.date, p.name, p.age, p.operation, p.doctor].map(csvCell).join(','));
+    });
+    const fname = `รายชื่อใบรับผู้ป่วย_${state.settings.defaultDate || getLocalISODate(0)}.csv`;
+    downloadFile(fname, '\uFEFF' + lines.join('\r\n'), 'text/csv;charset=utf-8');
+    showToast(`ส่งออกไฟล์ ${fname} แล้ว`);
+  }
+
+  function loadDemoSixPatients() {
+    if (state.patients.length > 0) {
+      if (!confirm('ต้องการแทนที่รายชื่อปัจจุบันด้วยข้อมูลตัวอย่างจำลอง 6 รายใช่หรือไม่?')) return;
+    }
+    const d = formatISODateThai(state.settings.defaultDate, state.settings.dateFormat) || '20 ธ.ค. 2569';
+    state.patients = [
+      { id: uid(), selected: true, ward: 'ศัลยกรรมชาย', date: d, name: 'นายสมชาย ตัวอย่างดี', age: '58', operation: 'Laparoscopic Cholecystectomy', doctor: 'นพ.กิตติพงศ์ ใจดี' },
+      { id: uid(), selected: true, ward: 'ศัลยกรรมหญิง', date: d, name: 'นางสมหญิง ทดสอบระบบ', age: '45', operation: 'Subtotal Thyroidectomy', doctor: 'พญ.สุภาพร รักษาดี' },
+      { id: uid(), selected: true, ward: 'ออร์โธปิดิกส์', date: d, name: 'นายวิชัย สุขสันต์', age: '67', operation: 'ORIF with Plate & Screw (Rt Tibia)', doctor: 'นพ.ธนกร มั่นคง' },
+      { id: uid(), selected: true, ward: 'สูติ-นรีเวช', date: d, name: 'น.ส.กานดา ใจสงบ', age: '32', operation: 'Cesarean Section (C/S)', doctor: 'พญ.นภัสสร แสงทอง' },
+      { id: uid(), selected: true, ward: 'หู คอ จมูก', date: d, name: 'ด.ช.ต้นกล้า ร่าเริง', age: '8', operation: 'Tonsillectomy & Adenoidectomy', doctor: 'นพ.ปิยะวัฒน์ เก่งกล้า' },
+      { id: uid(), selected: true, ward: 'ODS', date: d, name: 'นางมาลี แจ่มใส', age: '61', operation: 'Colonoscopy c Hemorrhoidectomy', doctor: 'นพ.กิตติพงศ์ ใจดี' }
+    ];
+    saveState('โหลดตัวอย่าง 6 รายแล้ว');
+    renderAll();
+    showToast('โหลดข้อมูลตัวอย่างจำลอง 6 ราย (เต็ม 1 แผ่น A4) เรียบร้อยแล้ว');
+  }
+
+  // =========================================================
+  // EVENT WIRING
+  // =========================================================
+  function bindEvents() {
+    // Header actions
+    document.getElementById('btnOpenImport').addEventListener('click', () => openImportModal(false));
+    document.getElementById('btnOpenPasteModal').addEventListener('click', () => openImportModal(true));
+    document.getElementById('btnPrintSelected').addEventListener('click', () => printSlips('selected'));
+    document.getElementById('btnPrintFromPreview').addEventListener('click', () => printSlips('selected'));
+    document.getElementById('btnPrintBlankPage').addEventListener('click', () => printSlips('blank'));
+    document.getElementById('btnDownloadSampleCsv').addEventListener('click', downloadSampleCsv);
+    document.getElementById('btnLoadDemo').addEventListener('click', loadDemoSixPatients);
+    document.getElementById('btnExportCsv').addEventListener('click', exportCurrentCsv);
+
+    // Quick dropzone & file inputs
+    const dropzone = document.getElementById('quickDropzone');
+    ['dragenter', 'dragover'].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropzone.classList.add('drag-over');
+      });
+    });
+    ['dragleave', 'drop'].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        dropzone.classList.remove('drag-over');
+      });
+    });
+    dropzone.addEventListener('drop', (e) => {
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file) handlePickedFile(file);
+    });
+
+    document.getElementById('quickFileInput').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) handlePickedFile(file);
+      e.target.value = '';
+    });
+
+    document.getElementById('modalFileInput').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) handlePickedFile(file);
+      e.target.value = '';
+    });
+
+    // Toolbar controls
+    document.getElementById('defaultDateInput').addEventListener('change', (e) => {
+      state.settings.defaultDate = e.target.value;
+      saveState();
+    });
+
+    document.getElementById('btnDateToday').addEventListener('click', () => {
+      state.settings.defaultDate = getLocalISODate(0);
+      syncToolbarFromState();
+      saveState();
+    });
+
+    document.getElementById('btnDateTomorrow').addEventListener('click', () => {
+      state.settings.defaultDate = getLocalISODate(1);
+      syncToolbarFromState();
+      saveState();
+    });
+
+    document.getElementById('dateFormatSelect').addEventListener('change', (e) => {
+      state.settings.dateFormat = e.target.value;
+      saveState();
+    });
+
+    document.getElementById('btnApplyDateAll').addEventListener('click', () => {
+      const formatted = formatISODateThai(state.settings.defaultDate, state.settings.dateFormat);
+      if (!formatted) {
+        showToast('กรุณาเลือก ว.ด.ป. กลางก่อน');
+        return;
+      }
+      if (state.patients.length === 0) {
+        showToast('ยังไม่มีรายชื่อผู้ป่วยในตาราง');
+        return;
+      }
+      state.patients.forEach((p) => { p.date = formatted; });
+      saveState('อัปเดต ว.ด.ป. ทุกรายแล้ว');
+      renderAll();
+      showToast(`เติม ว.ด.ป. "${formatted}" ให้ทุกรายแล้ว`);
+    });
+
+    document.getElementById('layoutModeSelect').addEventListener('change', (e) => {
+      state.settings.layoutMode = e.target.value;
+      updateDynamicPageRule();
+      saveState();
+      renderPreviewAndCounts();
+    });
+
+    document.getElementById('fontSizeSelect').addEventListener('change', (e) => {
+      state.settings.fontSize = e.target.value;
+      saveState();
+      renderPreviewAndCounts();
+    });
+
+    document.getElementById('cutLineSelect').addEventListener('change', (e) => {
+      state.settings.cutLine = e.target.value;
+      saveState();
+      renderPreviewAndCounts();
+    });
+
+    document.getElementById('padBlankCheck').addEventListener('change', (e) => {
+      state.settings.padBlank = e.target.checked;
+      saveState();
+      renderPreviewAndCounts();
+    });
+
+    document.getElementById('ageUnitCheck').addEventListener('change', (e) => {
+      state.settings.ageUnit = e.target.checked;
+      saveState();
+      renderPreviewAndCounts();
+    });
+
+    document.getElementById('boldValueCheck').addEventListener('change', (e) => {
+      state.settings.boldValues = e.target.checked;
+      saveState();
+      renderPreviewAndCounts();
+    });
+
+    document.getElementById('previewZoomSelect').addEventListener('change', (e) => {
+      state.settings.previewZoom = e.target.value;
+      saveState();
+      renderPreviewAndCounts();
+    });
+
+    // Table controls
+    document.getElementById('btnAddRow').addEventListener('click', () => {
+      const d = formatISODateThai(state.settings.defaultDate, state.settings.dateFormat);
+      state.patients.push(emptyPatient(d));
+      saveState();
+      renderAll();
+      // Focus the ward input on the new row
+      const rows = document.querySelectorAll('#patientTableBody tr');
+      const last = rows[rows.length - 1];
+      if (last) {
+        const inp = last.querySelector('input[data-field="ward"]');
+        if (inp) inp.focus();
+      }
+    });
+
+    document.getElementById('btnSelectAll').addEventListener('click', () => {
+      state.patients.forEach((p) => { p.selected = true; });
+      saveState();
+      renderAll();
+    });
+
+    document.getElementById('btnDeselectAll').addEventListener('click', () => {
+      state.patients.forEach((p) => { p.selected = false; });
+      saveState();
+      renderAll();
+    });
+
+    document.getElementById('masterCheck').addEventListener('change', (e) => {
+      const checked = e.target.checked;
+      state.patients.forEach((p) => { p.selected = checked; });
+      saveState();
+      renderAll();
+    });
+
+    document.getElementById('btnClearAll').addEventListener('click', () => {
+      if (state.patients.length === 0) return;
+      if (!confirm('ต้องการล้างรายชื่อผู้ป่วยทั้งหมดออกจากหน้านี้ใช่หรือไม่?')) return;
+      state.patients = [];
+      saveState('ล้างข้อมูลแล้ว');
+      renderAll();
+      showToast('ล้างรายชื่อทั้งหมดแล้ว');
+    });
+
+    // Delegate table input & row buttons
+    const tbody = document.getElementById('patientTableBody');
+    tbody.addEventListener('input', (e) => {
+      const inp = e.target.closest('.cell-input');
+      if (!inp) return;
+      const tr = inp.closest('tr');
+      const p = state.patients.find((x) => x.id === tr.dataset.id);
+      if (!p) return;
+      p[inp.dataset.field] = inp.value;
+      saveState();
+      renderPreviewAndCounts();
+    });
+
+    tbody.addEventListener('change', (e) => {
+      const chk = e.target.closest('.row-select-chk');
+      if (!chk) return;
+      const tr = chk.closest('tr');
+      const p = state.patients.find((x) => x.id === tr.dataset.id);
+      if (!p) return;
+      p.selected = chk.checked;
+      tr.classList.toggle('row-unchecked', !p.selected);
+      document.getElementById('masterCheck').checked = state.patients.every((x) => x.selected);
+      saveState();
+      renderPreviewAndCounts();
+    });
+
+    tbody.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-act]');
+      if (!btn) return;
+      const tr = btn.closest('tr');
+      const idx = state.patients.findIndex((x) => x.id === tr.dataset.id);
+      if (idx < 0) return;
+      const act = btn.dataset.act;
+      if (act === 'up' && idx > 0) {
+        const tmp = state.patients[idx - 1];
+        state.patients[idx - 1] = state.patients[idx];
+        state.patients[idx] = tmp;
+      } else if (act === 'down' && idx < state.patients.length - 1) {
+        const tmp = state.patients[idx + 1];
+        state.patients[idx + 1] = state.patients[idx];
+        state.patients[idx] = tmp;
+      } else if (act === 'dup') {
+        const copy = Object.assign({}, state.patients[idx], { id: uid(), selected: true });
+        state.patients.splice(idx + 1, 0, copy);
+      } else if (act === 'del') {
+        state.patients.splice(idx, 1);
+      }
+      saveState();
+      renderAll();
+    });
+
+    // Import modal events
+    document.getElementById('btnCloseImportModal').addEventListener('click', closeImportModal);
+    document.getElementById('btnCancelImport').addEventListener('click', closeImportModal);
+    document.getElementById('btnClearImport').addEventListener('click', clearImportModal);
+    document.getElementById('btnConfirmImport').addEventListener('click', executeImport);
+
+    document.getElementById('importModal').addEventListener('click', (e) => {
+      if (e.target.id === 'importModal') closeImportModal();
+    });
+
+    document.getElementById('pasteInput').addEventListener('input', (e) => {
+      const val = e.target.value;
+      document.getElementById('sheetSelectorRow').hidden = true;
+      if (!val.trim()) {
+        loadImportRows([]);
+        return;
+      }
+      loadImportRows(parseDelimitedText(val));
+    });
+
+    document.getElementById('importSheetSelect').addEventListener('change', (e) => {
+      const val = e.target.value;
+      if (val === 'all') {
+        // Merge all sheets (skip repeating identical header row on sheet 2+)
+        let combined = [];
+        let firstHeaderSig = '';
+        importWorkbookSheets.forEach((s, idx) => {
+          if (!s.rows.length) return;
+          if (idx === 0) {
+            firstHeaderSig = s.rows[0].join('|');
+            combined = combined.concat(s.rows);
+          } else {
+            const skipFirst = s.rows[0].join('|') === firstHeaderSig;
+            combined = combined.concat(skipFirst ? s.rows.slice(1) : s.rows);
+          }
+        });
+        loadImportRows(combined);
+      } else {
+        const idx = parseInt(val, 10);
+        loadImportRows(importWorkbookSheets[idx] ? importWorkbookSheets[idx].rows : []);
+      }
+    });
+
+    document.getElementById('importHasHeader').addEventListener('change', renderImportPreview);
+    document.getElementById('importHeaderRowSelect').addEventListener('change', () => {
+      const idx = parseInt(document.getElementById('importHeaderRowSelect').value, 10) || 0;
+      if (importRawRows[idx]) {
+        const maxCols = Math.max(...importRawRows.map((r) => r.length));
+        const guesses = importRawRows[idx].map(guessColumnFieldFromHeader);
+        const hits = guesses.filter((g) => g && g !== 'ignore').length;
+        if (hits >= 1) {
+          importMapping = Array.from({ length: maxCols }, (_, c) =>
+            (guesses[c] && guesses[c] !== 'ignore') ? guesses[c] : 'ignore'
+          );
+        }
+      }
+      renderImportPreview();
+    });
+
+    // Keyboard shortcut: Esc closes modal
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !document.getElementById('importModal').hidden) {
+        closeImportModal();
+      }
+    });
+
+    // Register Service Worker for offline PWA support
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+  }
+
+  // Initialize
+  bindEvents();
+  renderAll();
+})();

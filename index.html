@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ระบบพิมพ์ใบรับผู้ป่วย (6 ใบ/A4) — ห้องผ่าตัด</title>
+  <meta name="description" content="เว็บแอปสร้างและพิมพ์ใบรับผู้ป่วย 6 ใบต่อหน้า A4 ดึงข้อมูลจากไฟล์ Excel/CSV หรือวางตารางได้ทันที เว้นช่องพยาบาลที่ส่งผู้ป่วยและเวลาที่ไปรับผู้ป่วยอัตโนมัติ ปลอดภัยตาม PDPA" />
+  <meta name="theme-color" content="#0f4c81" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+  <style id="dynamicPageRule">@page { size: A4 portrait; margin: 5mm 10mm; }</style>
+  <!-- Optional SheetJS for legacy .xls (BIFF8) files when online; .xlsx/.csv/paste work 100% offline without CDN -->
+  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <!-- ============ TOP APPLICATION BAR (NO PRINT) ============ -->
+  <header class="app-header no-print">
+    <div class="header-left">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+          <rect x="3" y="3" width="18" height="18" rx="4" fill="rgba(255,255,255,0.16)" stroke="white" stroke-width="1.6"/>
+          <path d="M7.5 8.5h9M7.5 12h9M7.5 15.5h6" stroke="white" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>ระบบพิมพ์ใบรับผู้ป่วย (6 ใบ / A4)</h1>
+        <div class="brand-sub">
+          <span class="privacy-pill" title="ไฟล์ Excel และข้อมูลผู้ป่วยประมวลผลในเบราว์เซอร์เครื่องนี้เท่านั้น ไม่ส่งขึ้นเซิร์ฟเวอร์ภายนอก">🔒 อ่าน Excel เฉพาะเครื่องนี้ (PDPA)</span>
+          <span class="rule-pill" title="ระบบจะเว้นช่อง พยาบาลที่ส่งผู้ป่วย และ เวลาที่ไปรับผู้ป่วย ว่างไว้ให้เขียนมือเสมอ">✍ เว้นว่าง: พยาบาลที่ส่ง / เวลาไปรับ</span>
+          <span id="saveStatus" class="save-status">พร้อมใช้งาน</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <button type="button" id="btnOpenImport" class="btn btn-secondary" title="เลือกไฟล์ Excel (.xlsx, .xls, .csv) หรือคัดลอกวางจาก Excel">
+        <span class="btn-ico">📥</span> ดึงข้อมูลจาก Excel
+      </button>
+
+      <button type="button" id="btnPrintBlankPage" class="btn btn-outline-light" title="พิมพ์ใบรับผู้ป่วยเปล่า 6 ใบเต็ม 1 แผ่น A4">
+        <span class="btn-ico">📄</span> พิมพ์ใบเปล่า (6 ใบ)
+      </button>
+
+      <button type="button" id="btnPrintSelected" class="btn btn-primary" title="พิมพ์ใบรับผู้ป่วยที่เลือก (6 ใบ/แผ่น A4)">
+        <span class="btn-ico">🖨</span> พิมพ์ใบรับผู้ป่วย <span id="printCountBadge" class="count-badge">0</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ============ QUICK DROPZONE & SETTINGS TOOLBAR (NO PRINT) ============ -->
+  <section class="toolbar no-print" aria-label="ตั้งค่าใบรับผู้ป่วยและการพิมพ์">
+    <div class="toolbar-group">
+      <label class="field-inline">
+        <span>ว.ด.ป. กลาง</span>
+        <input type="date" id="defaultDateInput" class="input-sm" />
+      </label>
+      <div class="quick-btns">
+        <button type="button" id="btnDateToday" class="btn-mini">วันนี้</button>
+        <button type="button" id="btnDateTomorrow" class="btn-mini">พรุ่งนี้</button>
+      </div>
+      <label class="field-inline">
+        <span>รูปแบบวันที่</span>
+        <select id="dateFormatSelect" class="input-sm">
+          <option value="short_th" selected>20 ธ.ค. 2569</option>
+          <option value="slash_th">20/12/2569</option>
+          <option value="slash_th2">20/12/69</option>
+          <option value="long_th">20 ธันวาคม 2569</option>
+        </select>
+      </label>
+      <button type="button" id="btnApplyDateAll" class="btn-chip" title="นำ ว.ด.ป. กลางไปเติมในช่อง ว.ด.ป. ของทุกรายการ">เติม ว.ด.ป. ทุกราย</button>
+    </div>
+
+    <div class="toolbar-divider"></div>
+
+    <div class="toolbar-group">
+      <label class="field-inline">
+        <span>รูปแบบ A4</span>
+        <select id="layoutModeSelect" class="input-sm">
+          <option value="1x6" selected>6 ใบ แนวตั้ง 1×6 (ตามต้นฉบับ)</option>
+          <option value="2x3">6 ใบ แนวนอน 2×3 (แบบการ์ด)</option>
+        </select>
+      </label>
+
+      <label class="field-inline">
+        <span>ขนาดอักษร</span>
+        <select id="fontSizeSelect" class="input-sm">
+          <option value="14">14 pt</option>
+          <option value="15">15 pt</option>
+          <option value="16" selected>16 pt (มาตรฐาน)</option>
+          <option value="17">17 pt</option>
+          <option value="18">18 pt</option>
+        </select>
+      </label>
+
+      <label class="field-inline">
+        <span>เส้นตัดกระดาษ</span>
+        <select id="cutLineSelect" class="input-sm">
+          <option value="dashed" selected>เส้นประ + กรรไกร</option>
+          <option value="solid">เส้นบางเรียบ</option>
+          <option value="none">ไม่มีเส้น</option>
+        </select>
+      </label>
+
+      <label class="check-inline" title="หากหน้าสุดท้ายมีผู้ป่วยไม่ครบ 6 ใบ ให้เติมใบรับเปล่าจนครบ 6 ใบเต็มแผ่น A4">
+        <input type="checkbox" id="padBlankCheck" checked />
+        <span>เติมใบเปล่าให้ครบ 6 ใบ/แผ่น</span>
+      </label>
+
+      <label class="check-inline" title="เติมคำว่า 'ปี' ต่อท้ายอายุที่เป็นตัวเลขอัตโนมัติ">
+        <input type="checkbox" id="ageUnitCheck" checked />
+        <span>ต่อท้ายคำว่า "ปี"</span>
+      </label>
+
+      <label class="check-inline" title="พิมพ์ตัวอักษรข้อมูลผู้ป่วยเป็นตัวหนาให้อ่านง่ายขึ้น">
+        <input type="checkbox" id="boldValueCheck" />
+        <span>ข้อมูลตัวหนา</span>
+      </label>
+    </div>
+  </section>
+
+  <!-- ============ MAIN WORKSPACE (NO PRINT) ============ -->
+  <main class="workspace no-print">
+    <!-- Left / Top Panel: Excel Import Dropzone + Editable Patient Table -->
+    <section class="panel data-panel" aria-label="รายชื่อผู้ป่วยสำหรับออกใบรับ">
+      <div class="dropzone-bar" id="quickDropzone">
+        <div class="dropzone-info">
+          <div class="dropzone-icon">📊</div>
+          <div>
+            <strong>ลากไฟล์ Excel (.xlsx / .xls / .csv) มาวางที่นี่</strong>
+            <div class="dropzone-hint">
+              ระบบจะดึง <code>ตึกผู้ป่วย</code> <code>ว.ด.ป.</code> <code>ชื่อผู้ป่วย</code> <code>อายุ</code> <code>การผ่าตัด</code> <code>โดยแพทย์</code> มาเติมอัตโนมัติ และเว้นว่าง <code>พยาบาลที่ส่งผู้ป่วย</code> กับ <code>เวลาที่ไปรับผู้ป่วย</code> ไว้เสมอ
+            </div>
+          </div>
+        </div>
+        <div class="dropzone-actions">
+          <label class="btn btn-primary-soft" for="quickFileInput">📂 เลือกไฟล์ Excel</label>
+          <input type="file" id="quickFileInput" accept=".xlsx,.xls,.csv,.tsv,.txt" hidden />
+          <button type="button" id="btnOpenPasteModal" class="btn btn-soft">📋 วางจาก Excel (Ctrl+V)</button>
+          <button type="button" id="btnDownloadSampleCsv" class="btn btn-soft" title="ดาวน์โหลดไฟล์ตัวอย่างสำหรับนำไปกรอกใน Excel">⬇ ไฟล์ตัวอย่าง Excel</button>
+          <button type="button" id="btnLoadDemo" class="btn btn-soft" title="โหลดรายชื่อตัวอย่างจำลอง 6 ราย เพื่อทดสอบการพิมพ์ 1 แผ่น A4">🧪 ทดลอง 6 ราย</button>
+        </div>
+      </div>
+
+      <div class="panel-header">
+        <div class="panel-title-group">
+          <h2>รายชื่อผู้ป่วย</h2>
+          <span id="summaryPill" class="summary-pill">0 ราย • 0 แผ่น A4</span>
+        </div>
+        <div class="panel-tools">
+          <button type="button" id="btnAddRow" class="btn-chip btn-chip-primary">+ เพิ่มผู้ป่วย</button>
+          <button type="button" id="btnSelectAll" class="btn-chip">เลือกทั้งหมด</button>
+          <button type="button" id="btnDeselectAll" class="btn-chip">ไม่เลือกทั้งหมด</button>
+          <button type="button" id="btnExportCsv" class="btn-chip" title="ส่งออกรายชื่อปัจจุบันเป็นไฟล์ CSV เปิดใน Excel ได้">📤 ส่งออก CSV</button>
+          <button type="button" id="btnClearAll" class="btn-chip btn-chip-danger">🗑 ล้างทั้งหมด</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="patient-table">
+          <thead>
+            <tr>
+              <th class="col-chk"><input type="checkbox" id="masterCheck" title="เลือก/ยกเลิกทั้งหมด" /></th>
+              <th class="col-no">#</th>
+              <th class="col-ward">ตึกผู้ป่วย</th>
+              <th class="col-date">ว.ด.ป.</th>
+              <th class="col-name">ชื่อผู้ป่วย</th>
+              <th class="col-age">อายุ</th>
+              <th class="col-op">การผ่าตัด</th>
+              <th class="col-doc">โดยแพทย์</th>
+              <th class="col-act">จัดการ</th>
+            </tr>
+          </thead>
+          <tbody id="patientTableBody"></tbody>
+        </table>
+      </div>
+      <div class="table-footer-note">
+        <span>💡 แก้ไขข้อความในตารางได้ทันที ระบบอัปเดตตัวอย่างใบรับ A4 ด้านล่างแบบเรียลไทม์ • ช่อง <strong>พยาบาลที่ส่งผู้ป่วย</strong> และ <strong>เวลาที่ไปรับผู้ป่วย</strong> จะถูกเว้นว่างไว้สำหรับเขียนด้วยมือทุกใบ</span>
+      </div>
+    </section>
+
+    <!-- Live A4 Preview Panel -->
+    <section class="panel preview-panel" aria-label="ตัวอย่างใบรับผู้ป่วยขนาด A4 ก่อนพิมพ์">
+      <div class="panel-header">
+        <div class="panel-title-group">
+          <h2>ตัวอย่างก่อนพิมพ์ (ขนาดจริง A4 • 6 ใบ/แผ่น)</h2>
+          <span id="previewMeta" class="summary-pill">1 แผ่น A4 (6 ใบ)</span>
+        </div>
+        <div class="panel-tools">
+          <label class="field-inline">
+            <span>ซูมตัวอย่าง</span>
+            <select id="previewZoomSelect" class="input-sm">
+              <option value="0.65">65%</option>
+              <option value="0.8">80%</option>
+              <option value="0.9" selected>90%</option>
+              <option value="1">100%</option>
+            </select>
+          </label>
+          <button type="button" id="btnPrintFromPreview" class="btn btn-primary">🖨 สั่งพิมพ์ / บันทึก PDF</button>
+        </div>
+      </div>
+
+      <div class="preview-canvas" id="previewCanvas">
+        <div id="livePreviewPages" class="preview-pages-stack"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ DEDICATED PRINT OUTPUT AREA ============ -->
+  <div id="printArea" aria-hidden="true"></div>
+
+  <!-- ============ EXCEL / PASTE IMPORT MODAL (NO PRINT) ============ -->
+  <div id="importModal" class="modal-backdrop no-print" hidden role="dialog" aria-modal="true" aria-labelledby="importModalTitle">
+    <div class="modal-card modal-xl">
+      <div class="modal-header">
+        <div>
+          <h3 id="importModalTitle">📥 ดึงข้อมูลผู้ป่วยจากไฟล์ Excel / คัดลอกวาง</h3>
+          <p class="modal-sub">เลือกไฟล์ <code>.xlsx</code>, <code>.xls</code>, <code>.csv</code> หรือคัดลอกจาก Excel แล้ววาง (Ctrl+V) — ระบบจะจับคู่คอลัมน์อัตโนมัติและไม่เติมช่องพยาบาลที่ส่ง/เวลาไปรับ</p>
+        </div>
+        <button type="button" class="btn-icon-close" id="btnCloseImportModal" aria-label="ปิด">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="import-top-grid">
+          <div class="import-box">
+            <div class="import-box-title">1) เปิดไฟล์ Excel / CSV</div>
+            <div class="file-pick-row">
+              <label class="btn btn-primary-soft" for="modalFileInput">📂 เลือกไฟล์ (.xlsx / .xls / .csv)</label>
+              <input type="file" id="modalFileInput" accept=".xlsx,.xls,.csv,.tsv,.txt" hidden />
+              <span id="importFileName" class="file-name-tag">ยังไม่ได้เลือกไฟล์</span>
+            </div>
+            <div id="sheetSelectorRow" class="sheet-selector-row" hidden>
+              <label class="field-inline">
+                <span>เลือกชีต (Sheet):</span>
+                <select id="importSheetSelect" class="input-sm"></select>
+              </label>
+            </div>
+          </div>
+
+          <div class="import-box">
+            <div class="import-box-title">2) หรือคัดลอกจาก Excel / Google Sheets แล้ววาง (Ctrl+V)</div>
+            <textarea id="pasteInput" class="paste-area" rows="3" placeholder="คลิกที่นี่แล้วกด Ctrl+V เพื่อวางตารางจาก Excel ได้ทันที..."></textarea>
+          </div>
+        </div>
+
+        <div id="importOptionsBar" class="import-options-bar" hidden>
+          <div class="import-opts-left">
+            <label class="check-inline">
+              <input type="checkbox" id="importHasHeader" checked />
+              <span>แถวหัวตารางคือแถวที่</span>
+            </label>
+            <select id="importHeaderRowSelect" class="input-sm"></select>
+
+            <label class="field-inline">
+              <span>วิธีนำเข้า</span>
+              <select id="importModeSelect" class="input-sm">
+                <option value="replace" selected>แทนที่รายชื่อเดิมทั้งหมด</option>
+                <option value="append">เพิ่มต่อท้ายรายชื่อเดิม</option>
+              </select>
+            </label>
+
+            <label class="check-inline" title="ถ้าไฟล์ Excel ไม่มีคอลัมน์ ว.ด.ป. หรือแถวนั้นว่าง ให้เติม ว.ด.ป. กลางอัตโนมัติ">
+              <input type="checkbox" id="importFallbackDate" checked />
+              <span>เติม ว.ด.ป. กลางอัตโนมัติเมื่อว่าง</span>
+            </label>
+          </div>
+          <div class="import-opts-right">
+            <span id="importCountSummary" class="summary-pill">พร้อมนำเข้า 0 ราย</span>
+          </div>
+        </div>
+
+        <div id="importNotice" class="import-notice" hidden>
+          ℹ ระบบจะเว้นว่างหัวข้อ <strong>พยาบาลที่ส่งผู้ป่วย</strong> และ <strong>เวลาที่ไปรับผู้ป่วย</strong> ไว้เสมอ (หากไฟล์ Excel มีคอลัมน์ดังกล่าวจะไม่ถูกนำเข้ามาเติม)
+        </div>
+
+        <div id="importPreviewWrap" class="import-preview-wrap" hidden>
+          <table id="importPreviewTable" class="import-preview-table"></table>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" id="btnClearImport" class="btn btn-soft">ล้างข้อมูลในหน้าต่างนี้</button>
+        <div class="modal-footer-right">
+          <button type="button" id="btnCancelImport" class="btn btn-soft">ยกเลิก</button>
+          <button type="button" id="btnConfirmImport" class="btn btn-primary" disabled>นำเข้าข้อมูล</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast no-print" hidden role="status" aria-live="polite"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
