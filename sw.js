@@ -1,4 +1,4 @@
-const CACHE_NAME = 'or-patient-pickup-slip-v3';
+const CACHE_NAME = 'or-patient-pickup-slip-v4';
 const ASSETS = [
   './',
   './index.html',

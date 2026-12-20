@@ -63,9 +63,9 @@
       <label class="field-inline">
         <span>รูปแบบวันที่</span>
         <select id="dateFormatSelect" class="input-sm">
-          <option value="short_th" selected>20 ธ.ค. 2569</option>
-          <option value="slash_th">20/12/2569</option>
+          <option value="slash_th" selected>20/12/2569 (วัน/เดือน/ปี)</option>
           <option value="slash_th2">20/12/69</option>
+          <option value="short_th">20 ธ.ค. 2569</option>
           <option value="long_th">20 ธันวาคม 2569</option>
         </select>
       </label>
@@ -108,9 +108,9 @@
         <span>เติมใบเปล่าให้ครบ 6 ใบ/แผ่น</span>
       </label>
 
-      <label class="check-inline" title="เติมคำว่า 'ปี' ต่อท้ายอายุที่เป็นตัวเลขอัตโนมัติ">
+      <label class="check-inline" title="แสดงเฉพาะหน่วยอายุที่ใหญ่ที่สุด (เช่น 1 ปี, 8 เดือน, 14 วัน) และเติมคำว่า 'ปี' ต่อท้ายตัวเลขล้วนอัตโนมัติ">
         <input type="checkbox" id="ageUnitCheck" checked />
-        <span>ต่อท้ายคำว่า "ปี"</span>
+        <span>ย่ออายุหน่วยหลัก (ปี/เดือน/วัน)</span>
       </label>
 
       <label class="check-inline" title="พิมพ์ตัวอักษรข้อมูลผู้ป่วยเป็นตัวหนาให้อ่านง่ายขึ้น">
@@ -274,7 +274,7 @@
         </div>
 
         <div id="importNotice" class="import-notice" hidden>
-          ℹ ระบบจะเว้นว่างหัวข้อ <strong>พยาบาลที่ส่งผู้ป่วย</strong> และ <strong>เวลาที่ไปรับผู้ป่วย</strong> ไว้เสมอ (หากไฟล์ Excel มีคอลัมน์ดังกล่าวจะไม่ถูกนำเข้ามาเติม)
+          ℹ ระบบจะปรับรูปแบบอัตโนมัติ: <strong>ว.ด.ป.</strong> เป็นวัน/เดือน/ปี, <strong>อายุ</strong> แสดงเฉพาะหน่วยหลัก (ปี / เดือน / วัน), <strong>ตึกผู้ป่วย</strong> ดึงเฉพาะตึกที่อยู่ไม่รวมแผนก และเว้นว่าง <strong>พยาบาลที่ส่งผู้ป่วย</strong> กับ <strong>เวลาที่ไปรับผู้ป่วย</strong> ไว้เสมอ
         </div>
 
         <div id="importPreviewWrap" class="import-preview-wrap" hidden>
@@ -311,7 +311,7 @@
           </label>
           <label class="edit-field">
             <span>ว.ด.ป.</span>
-            <input type="text" id="editDate" class="edit-input" placeholder="เช่น 20 ธ.ค. 2569" />
+            <input type="text" id="editDate" class="edit-input" placeholder="เช่น 20/12/2569" />
           </label>
           <label class="edit-field">
             <span>ชื่อผู้ป่วย</span>
@@ -319,7 +319,7 @@
           </label>
           <label class="edit-field">
             <span>อายุ</span>
-            <input type="text" id="editAge" class="edit-input" placeholder="เช่น 58 หรือ 58 ปี" />
+            <input type="text" id="editAge" class="edit-input" placeholder="เช่น 1 ปี, 8 เดือน, 14 วัน" />
           </label>
           <label class="edit-field edit-field-full">
             <span>การผ่าตัด</span>

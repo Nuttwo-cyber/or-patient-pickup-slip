@@ -1353,9 +1353,9 @@ html, body {
       <label class="field-inline">
         <span>รูปแบบวันที่</span>
         <select id="dateFormatSelect" class="input-sm">
-          <option value="short_th" selected>20 ธ.ค. 2569</option>
-          <option value="slash_th">20/12/2569</option>
+          <option value="slash_th" selected>20/12/2569 (วัน/เดือน/ปี)</option>
           <option value="slash_th2">20/12/69</option>
+          <option value="short_th">20 ธ.ค. 2569</option>
           <option value="long_th">20 ธันวาคม 2569</option>
         </select>
       </label>
@@ -1398,9 +1398,9 @@ html, body {
         <span>เติมใบเปล่าให้ครบ 6 ใบ/แผ่น</span>
       </label>
 
-      <label class="check-inline" title="เติมคำว่า 'ปี' ต่อท้ายอายุที่เป็นตัวเลขอัตโนมัติ">
+      <label class="check-inline" title="แสดงเฉพาะหน่วยอายุที่ใหญ่ที่สุด (เช่น 1 ปี, 8 เดือน, 14 วัน) และเติมคำว่า 'ปี' ต่อท้ายตัวเลขล้วนอัตโนมัติ">
         <input type="checkbox" id="ageUnitCheck" checked />
-        <span>ต่อท้ายคำว่า "ปี"</span>
+        <span>ย่ออายุหน่วยหลัก (ปี/เดือน/วัน)</span>
       </label>
 
       <label class="check-inline" title="พิมพ์ตัวอักษรข้อมูลผู้ป่วยเป็นตัวหนาให้อ่านง่ายขึ้น">
@@ -1564,7 +1564,7 @@ html, body {
         </div>
 
         <div id="importNotice" class="import-notice" hidden>
-          ℹ ระบบจะเว้นว่างหัวข้อ <strong>พยาบาลที่ส่งผู้ป่วย</strong> และ <strong>เวลาที่ไปรับผู้ป่วย</strong> ไว้เสมอ (หากไฟล์ Excel มีคอลัมน์ดังกล่าวจะไม่ถูกนำเข้ามาเติม)
+          ℹ ระบบจะปรับรูปแบบอัตโนมัติ: <strong>ว.ด.ป.</strong> เป็นวัน/เดือน/ปี, <strong>อายุ</strong> แสดงเฉพาะหน่วยหลัก (ปี / เดือน / วัน), <strong>ตึกผู้ป่วย</strong> ดึงเฉพาะตึกที่อยู่ไม่รวมแผนก และเว้นว่าง <strong>พยาบาลที่ส่งผู้ป่วย</strong> กับ <strong>เวลาที่ไปรับผู้ป่วย</strong> ไว้เสมอ
         </div>
 
         <div id="importPreviewWrap" class="import-preview-wrap" hidden>
@@ -1601,7 +1601,7 @@ html, body {
           </label>
           <label class="edit-field">
             <span>ว.ด.ป.</span>
-            <input type="text" id="editDate" class="edit-input" placeholder="เช่น 20 ธ.ค. 2569" />
+            <input type="text" id="editDate" class="edit-input" placeholder="เช่น 20/12/2569" />
           </label>
           <label class="edit-field">
             <span>ชื่อผู้ป่วย</span>
@@ -1609,7 +1609,7 @@ html, body {
           </label>
           <label class="edit-field">
             <span>อายุ</span>
-            <input type="text" id="editAge" class="edit-input" placeholder="เช่น 58 หรือ 58 ปี" />
+            <input type="text" id="editAge" class="edit-input" placeholder="เช่น 1 ปี, 8 เดือน, 14 วัน" />
           </label>
           <label class="edit-field edit-field-full">
             <span>การผ่าตัด</span>
@@ -1744,25 +1744,161 @@ html, body {
         return formatDateParts(d, m, y, fmt);
       }
     }
-    // DD/MM/YYYY or D/M/YYYY (CE 1900-2200 -> convert to BE)
-    const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    // DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY (2-digit or 4-digit year, CE or BE)
+    const dmy = s.match(/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2}|\d{4})(?:\s+.*)?$/);
     if (dmy) {
       const d = parseInt(dmy[1], 10);
       const m = parseInt(dmy[2], 10);
-      const y = parseInt(dmy[3], 10);
+      let y = parseInt(dmy[3], 10);
+      if (y < 100) {
+        y = y >= 43 ? (2500 + y) : (2000 + y);
+      }
       if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
         return formatDateParts(d, m, y, fmt);
       }
     }
+    // Thai month text e.g. "20 ธ.ค. 2569", "20 ธันวาคม 2569", "20 ธ.ค. 69"
+    const thMatch = s.match(/^(\d{1,2})\s+([ก-๙.]+)\s+(\d{2}|\d{4})$/);
+    if (thMatch) {
+      const d = parseInt(thMatch[1], 10);
+      const monTxt = thMatch[2].trim();
+      let y = parseInt(thMatch[3], 10);
+      if (y < 100) y = y >= 43 ? (2500 + y) : (2000 + y);
+      let mIdx = THAI_MONTHS_SHORT.indexOf(monTxt);
+      if (mIdx < 0) mIdx = THAI_MONTHS_LONG.indexOf(monTxt);
+      if (mIdx >= 0 && d >= 1 && d <= 31) {
+        return formatDateParts(d, mIdx + 1, y, fmt);
+      }
+    }
     return s;
+  }
+
+  // Simplify age to the largest non-zero unit only:
+  // - >= 1 year -> "X ปี" (drop months & days)
+  // - 0 years, >= 1 month -> "X เดือน" (drop days)
+  // - 0 years, 0 months, >= 1 day -> "X วัน"
+  function simplifyAge(ageStr, showUnit = true) {
+    const clean = String(ageStr ?? '').trim();
+    if (!clean) return '';
+
+    // HOSxP shorthand Y-M-D (e.g. "1-3-12", "0-8-15", "0-0-14")
+    const ymd = clean.match(/^(\d{1,3})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})$/);
+    if (ymd) {
+      const y = parseInt(ymd[1], 10);
+      const m = parseInt(ymd[2], 10);
+      const d = parseInt(ymd[3], 10);
+      if (y > 0) return `${y} ปี`;
+      if (m > 0) return `${m} เดือน`;
+      if (d > 0) return `${d} วัน`;
+      return '0 วัน';
+    }
+
+    // Explicit Thai / English units (e.g. "1 ปี 5 เดือน 10 วัน", "0ปี 8ด. 12ว.", "0Y 0M 14D")
+    const yMatch = clean.match(/(\d+)\s*(?:ปี|ป\.|ป(?=\s|\d|$)|years?|yrs?|y\.?(?=\s|\d|$))/i);
+    const mMatch = clean.match(/(\d+)\s*(?:เดือน|ด\.|ด(?=\s|\d|$)|months?|mos?|mths?|m\.?(?=\s|\d|$))/i);
+    const dMatch = clean.match(/(\d+)\s*(?:วัน|ว\.|ว(?=\s|\d|$)|days?|d\.?(?=\s|\d|$))/i);
+
+    if (yMatch || mMatch || dMatch) {
+      const y = yMatch ? parseInt(yMatch[1], 10) : 0;
+      const m = mMatch ? parseInt(mMatch[1], 10) : 0;
+      const d = dMatch ? parseInt(dMatch[1], 10) : 0;
+      if (y > 0) return `${y} ปี`;
+      if (m > 0) return `${m} เดือน`;
+      if (d > 0) return `${d} วัน`;
+      if (dMatch) return '0 วัน';
+      if (mMatch) return '0 เดือน';
+      return '0 ปี';
+    }
+
+    // Plain numeric age (e.g. "58", "1")
+    if (/^\d{1,3}$/.test(clean)) {
+      return showUnit ? `${parseInt(clean, 10)} ปี` : clean;
+    }
+
+    return clean;
   }
 
   function formatAgeDisplay(ageStr, showUnit) {
     const clean = String(ageStr ?? '').trim();
     if (!clean) return '';
     if (!showUnit) return clean;
-    if (/[ก-๙a-zA-Z]/.test(clean)) return clean;
-    return `${clean} ปี`;
+    return simplifyAge(clean, true);
+  }
+
+  // Extract ONLY the patient's ward/building — strip department/specialty names!
+  const EXPLICIT_DEPT_RE = /(แผนก|กลุ่มงาน|คลินิก|สาขาวิชา|สาขา|หน่วยงาน|department|dept\.?|clinic|specialty|spclty)/i;
+  const WARD_MARKER_RE = /(ตึก|หอผู้ป่วย|หอฯ|อาคาร|ชั้น|ห้องพิเศษ|ห้องพัก|ห้อง|พิเศษ|สามัญ|หลังคลอด|คลอด|ward|icu|nicu|picu|ccu|rcu|scu|er|lr|ods|or\b|^[0-9]+[ก-ฮa-zA-Z]?$)/i;
+  const PURE_DEPT_NAME_RE = /^(?:แผนก|กลุ่มงาน|คลินิก|สาขา|dept\.?|department)?\s*(?:ศัลยกรรม(?:ทั่วไป|ประสาท|ตกแต่ง|ทรวงอก|ทางเดินปัสสาวะ|เด็ก|กระดูก|กระดูกและข้อ)?|อายุรกรรม(?:ทั่วไป|หัวใจ|ประสาท)?|ออร์โธปิดิกส์|ออร์โธ|กระดูกและข้อ|สูติ[\-\s]*นรีเวช(?:กรรม)?|สูติกรรม|นรีเวช(?:กรรม)?|กุมารเวช(?:กรรม)?|จักษุ(?:วิทยา)?|หู[\s,]*คอ[\s,]*จมูก|โสต[\s]*ศอ[\s]*นาสิก|ทันตกรรม|วิสัญญี|เวชศาสตร์ฟื้นฟู|จิตเวช|ศัลย์|อายุร|med|medicine|surg|surgery|ortho|orthopedics?|ob[\-\s\/]*gyn|obs?|gyn|ped|pediatrics?|ent|eye|ophthalmology|uro|urology|neuro|cvt|plastic|dental)$/i;
+
+  function isDepartmentSegment(seg) {
+    const t = String(seg ?? '').trim();
+    if (!t) return true;
+    if (EXPLICIT_DEPT_RE.test(t) && !/(ตึก|หอผู้ป่วย|หอฯ|อาคาร|ward)/i.test(t)) return true;
+    if (PURE_DEPT_NAME_RE.test(t) && !/(ตึก|หอผู้ป่วย|หอฯ|อาคาร|ชั้น|ชาย|หญิง|พิเศษ|สามัญ|\d|ward|icu|nicu|picu|ccu|ods)/i.test(t)) {
+      return true;
+    }
+    return false;
+  }
+
+  function extractWardOnly(raw) {
+    let s = String(raw ?? '').replace(/\s+/g, ' ').trim();
+    if (!s) return '';
+
+    // 1. Remove parenthetical department tags like "(แผนกศัลยกรรม)" or "(ศัลยกรรม)" when ward text exists outside
+    s = s.replace(/\s*[\(\[（]([^\)\]）]+)[\)\]）]/g, (match, inner, offset, full) => {
+      const outside = (full.slice(0, offset) + full.slice(offset + match.length)).trim();
+      if (!outside) return match;
+      if (EXPLICIT_DEPT_RE.test(inner) || PURE_DEPT_NAME_RE.test(inner.trim())) {
+        return '';
+      }
+      return match;
+    }).replace(/\s+/g, ' ').trim();
+
+    // 2. Split on separators: "|", ":", ",", spaced dashes (" - ", " – ", " — "), or "/" NOT between digits (keeps "ตึก 3/1")
+    const parts = s
+      .replace(/(\D)\/(\D)/g, '$1|||$2')
+      .replace(/(\d)\/([ก-๙a-zA-Z])/g, '$1|||$2')
+      .replace(/\s+\/\s*/g, '|||')
+      .replace(/\s*\/\s+(?=\D)/g, '|||')
+      .replace(/\s*[\|:,]\s*/g, '|||')
+      .replace(/\s+[\-–—]\s+/g, '|||')
+      .split('|||')
+      .map((x) => x.trim())
+      .filter(Boolean);
+
+    if (parts.length > 1) {
+      // Remove any explicit or pure department segments
+      const nonDept = parts.filter((p) => !isDepartmentSegment(p));
+      if (nonDept.length > 0 && nonDept.length < parts.length) {
+        s = nonDept.join(' ');
+      } else {
+        // If one segment clearly marks a building/ward and others don't, keep only ward segments
+        const wardMarked = parts.filter((p) => WARD_MARKER_RE.test(p) && !EXPLICIT_DEPT_RE.test(p));
+        if (wardMarked.length > 0 && wardMarked.length < parts.length) {
+          s = wardMarked.join(' ');
+        }
+      }
+    }
+
+    // 3. Handle inline department prefix/suffix without separator (e.g. "ตึก 4 ชั้น 2 แผนกศัลยกรรม" or "แผนกศัลยกรรม ตึก 4 ชั้น 2")
+    if (EXPLICIT_DEPT_RE.test(s)) {
+      const idx = s.search(EXPLICIT_DEPT_RE);
+      if (idx > 0) {
+        const before = s.slice(0, idx).replace(/[\s\/\-–—:,(\[]+$/, '').trim();
+        if (before) s = before;
+      } else {
+        // Department is at the start -> keep from the first ward/building marker onward
+        const afterMatch = s.match(/(ตึก|หอผู้ป่วย|หอฯ|อาคาร|ชั้น|ห้องพิเศษ|พิเศษ|สามัญ|ward|icu|nicu|picu|ccu|er|lr|ods).*$/i);
+        if (afterMatch) {
+          s = afterMatch[0].trim();
+        }
+      }
+    }
+
+    s = s.replace(/^[\s\/\-–—:,]+|[\s\/\-–—:,]+$/g, '').trim();
+    if (s.endsWith(')') && !s.includes('(')) s = s.slice(0, -1).trim();
+    if (s.endsWith(']') && !s.includes('[')) s = s.slice(0, -1).trim();
+    return s;
   }
 
   function emptyPatient(defaultDate = '') {
@@ -1797,7 +1933,7 @@ html, body {
   // STATE
   // =========================================================
   const VALID_FONT_SIZES = ['12', '13', '13.5', '14', '15'];
-  const CURRENT_SETTINGS_VERSION = 2;
+  const CURRENT_SETTINGS_VERSION = 3;
 
   function createDefaultState() {
     return {
@@ -1806,7 +1942,7 @@ html, body {
       settings: {
         settingsVersion: CURRENT_SETTINGS_VERSION,
         defaultDate: getLocalISODate(0),
-        dateFormat: 'short_th',
+        dateFormat: 'slash_th',
         layoutMode: '1x6',
         fontSize: '13.5',
         cutLine: 'dashed',
@@ -1831,13 +1967,20 @@ html, body {
       const savedVersion = Number(parsedSettings.settingsVersion ?? parsed.settingsVersion ?? 1);
       let migrated = false;
 
-      if (savedVersion < CURRENT_SETTINGS_VERSION) {
-        // One-time migration: upgrade old default 16pt (or invalid/oversized) to clean 13.5pt for 6-slip Thai spacing
+      if (savedVersion < 2) {
+        // v2 migration: upgrade old default 16pt (or invalid/oversized) to clean 13.5pt for 6-slip Thai spacing
         const oldSize = String(parsedSettings.fontSize ?? '');
         if (!oldSize || oldSize === '16') {
           mergedSettings.fontSize = '13.5';
         } else if (!VALID_FONT_SIZES.includes(oldSize)) {
           mergedSettings.fontSize = '15';
+        }
+        migrated = true;
+      }
+      if (savedVersion < 3) {
+        // v3 migration: switch default date format to DD/MM/YYYY (slash_th)
+        if (!parsedSettings.dateFormat || parsedSettings.dateFormat === 'short_th') {
+          mergedSettings.dateFormat = 'slash_th';
         }
         mergedSettings.settingsVersion = CURRENT_SETTINGS_VERSION;
         migrated = true;
@@ -2095,10 +2238,10 @@ html, body {
           <input type="checkbox" class="row-select-chk" ${p.selected ? 'checked' : ''} aria-label="เลือกพิมพ์รายที่ ${idx + 1}" />
         </td>
         <td class="col-no">${idx + 1}</td>
-        <td><input type="text" class="cell-input" data-field="ward" value="${escapeHtml(p.ward)}" placeholder="เช่น ศัลยกรรมชาย" /></td>
-        <td><input type="text" class="cell-input" data-field="date" value="${escapeHtml(p.date)}" placeholder="เช่น 20 ธ.ค. 2569" /></td>
+        <td><input type="text" class="cell-input" data-field="ward" value="${escapeHtml(p.ward)}" placeholder="เช่น ตึกศัลยกรรมชาย" /></td>
+        <td><input type="text" class="cell-input" data-field="date" value="${escapeHtml(p.date)}" placeholder="เช่น 20/12/2569" /></td>
         <td><input type="text" class="cell-input" data-field="name" value="${escapeHtml(p.name)}" placeholder="ชื่อ-นามสกุลผู้ป่วย" /></td>
-        <td><input type="text" class="cell-input" data-field="age" value="${escapeHtml(p.age)}" placeholder="อายุ" /></td>
+        <td><input type="text" class="cell-input" data-field="age" value="${escapeHtml(p.age)}" placeholder="เช่น 1 ปี / 8 เดือน" /></td>
         <td><input type="text" class="cell-input" data-field="operation" value="${escapeHtml(p.operation)}" placeholder="ชื่อการผ่าตัด" /></td>
         <td><input type="text" class="cell-input" data-field="doctor" value="${escapeHtml(p.doctor)}" placeholder="ชื่อแพทย์ผู้ผ่าตัด" /></td>
         <td><input type="text" class="cell-input cell-optional" data-field="sendingNurse" value="${escapeHtml(p.sendingNurse)}" placeholder="(เว้นว่าง/พิมพ์ได้)" /></td>
@@ -2502,7 +2645,7 @@ html, body {
     }
   }
 
-  // Smart column header recognition (STRICTLY IGNORES sending nurse & pick-up time!)
+  // Smart column header recognition (STRICTLY IGNORES sending nurse, pick-up time, AND department/แผนก!)
   function guessColumnFieldFromHeader(text) {
     const s = String(text ?? '').trim().toLowerCase().replace(/[\s._\-()]/g, '');
     if (!s) return null;
@@ -2512,7 +2655,14 @@ html, body {
       return 'ignore';
     }
 
-    if (/^(ตึกผู้ป่วย|ตึก|หอผู้ป่วย|ward|แผนก|ห้องพัก|dept|department)$/.test(s) || s.includes('ตึกผู้ป่วย') || s.includes('หอผู้ป่วย')) {
+    // Explicitly block Department / แผนก / คลินิก / สาขา columns (only keep actual Ward/Building!)
+    if (/^(แผนก|แผนกผู้ป่วย|แผนกที่ส่ง|กลุ่มงาน|คลินิก|สาขา|สาขาวิชา|หน่วยงาน|dept|department|deptname|clinic|spclty|specialty|service|division|section)$/.test(s) ||
+        (s.includes('แผนก') && !s.includes('ตึก') && !s.includes('หอผู้ป่วย') && !s.includes('ward'))) {
+      return 'ignore';
+    }
+
+    if (/^(ตึกผู้ป่วย|ตึก|ตึกที่อยู่|ชื่อตึก|หอผู้ป่วย|ชื่อหอผู้ป่วย|หอฯ|อาคาร|ward|wardname|ห้องพัก|ตึกหอผู้ป่วย)$/.test(s) ||
+        s.includes('ตึกผู้ป่วย') || s.includes('หอผู้ป่วย') || s.includes('ตึกที่อยู่') || s.includes('ward')) {
       return 'ward';
     }
     if (/^(วดป|วันที่|วันที่ผ่าตัด|วันเดือนปี|date|opdate|surgerydate)$/.test(s) || s.includes('วันที่ผ่าตัด')) {
@@ -2695,7 +2845,12 @@ html, body {
           firstName = firstName ? `${firstName} ${val}` : val;
         } else if (field === 'date') {
           p.date = normalizeImportedDate(val, state.settings.dateFormat);
-        } else if (field === 'ward' || field === 'age' || field === 'operation' || field === 'doctor') {
+        } else if (field === 'ward') {
+          const cleanWard = extractWardOnly(val);
+          if (cleanWard && !p.ward) p.ward = cleanWard;
+        } else if (field === 'age') {
+          p.age = simplifyAge(val, state.settings.ageUnit);
+        } else if (field === 'operation' || field === 'doctor') {
           p[field] = p[field] ? `${p[field]} ${val}` : val;
         }
       });
@@ -2816,15 +2971,15 @@ html, body {
   }
 
   function downloadSampleCsv() {
-    const todayTh = formatISODateThai(state.settings.defaultDate, state.settings.dateFormat) || '20 ธ.ค. 2569';
+    const todayTh = formatISODateThai(state.settings.defaultDate, state.settings.dateFormat) || '20/12/2569';
     const rows = [
       ['ตึกผู้ป่วย', 'ว.ด.ป.', 'ชื่อผู้ป่วย', 'อายุ', 'การผ่าตัด', 'โดยแพทย์'],
-      ['ศัลยกรรมชาย', todayTh, 'นายสมชาย ตัวอย่างดี', '58', 'Laparoscopic Cholecystectomy', 'นพ.กิตติพงศ์ ใจดี'],
-      ['ศัลยกรรมหญิง', todayTh, 'นางสมหญิง ทดสอบระบบ', '45', 'Thyroidectomy', 'พญ.สุภาพร รักษาดี'],
-      ['ออร์โธปิดิกส์', todayTh, 'นายวิชัย สุขสันต์', '67', 'Total Knee Arthroplasty (Rt)', 'นพ.ธนกร มั่นคง'],
-      ['สูติ-นรีเวช', todayTh, 'น.ส.กานดา ใจสงบ', '32', 'Cesarean Section', 'พญ.นภัสสร แสงทอง'],
-      ['หู คอ จมูก', todayTh, 'ด.ช.ต้นกล้า ร่าเริง', '8', 'Tonsillectomy & Adenoidectomy', 'นพ.ปิยะวัฒน์ เก่งกล้า'],
-      ['ODS', todayTh, 'นางมาลี แจ่มใส', '61', 'Hemorrhoidectomy', 'นพ.กิตติพงศ์ ใจดี']
+      ['ตึกศัลยกรรมชาย', todayTh, 'นายสมชาย ตัวอย่างดี', '58 ปี', 'Laparoscopic Cholecystectomy', 'นพ.กิตติพงศ์ ใจดี'],
+      ['ตึกศัลยกรรมหญิง', todayTh, 'นางสมหญิง ทดสอบระบบ', '45 ปี', 'Thyroidectomy', 'พญ.สุภาพร รักษาดี'],
+      ['ตึกออร์โธปิดิกส์', todayTh, 'นายวิชัย สุขสันต์', '67 ปี', 'Total Knee Arthroplasty (Rt)', 'นพ.ธนกร มั่นคง'],
+      ['ตึกกุมารเวชกรรม', todayTh, 'ด.ช.ต้นกล้า ร่าเริง', '1 ปี', 'Inguinal Herniorrhaphy', 'นพ.ปิยะวัฒน์ เก่งกล้า'],
+      ['ตึกกุมารเวชกรรม', todayTh, 'ด.ญ.ใบบัว น่ารัก', '8 เดือน', 'Circumcision / Exploration', 'นพ.ปิยะวัฒน์ เก่งกล้า'],
+      ['NICU', todayTh, 'ด.ช.แรกเกิด ตัวอย่าง', '14 วัน', 'Pyloromyotomy', 'นพ.กิตติพงศ์ ใจดี']
     ];
     const csv = '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
     downloadFile('ตัวอย่างข้อมูล_ใบรับผู้ป่วย.csv', csv, 'text/csv;charset=utf-8');
@@ -2856,14 +3011,14 @@ html, body {
     if (state.patients.length > 0) {
       if (!confirm('ต้องการแทนที่รายชื่อปัจจุบันด้วยข้อมูลตัวอย่างจำลอง 6 รายใช่หรือไม่?')) return;
     }
-    const d = formatISODateThai(state.settings.defaultDate, state.settings.dateFormat) || '20 ธ.ค. 2569';
+    const d = formatISODateThai(state.settings.defaultDate, state.settings.dateFormat) || '20/12/2569';
     state.patients = [
-      { id: uid(), selected: true, ward: 'ศัลยกรรมชาย', date: d, name: 'นายสมชาย ตัวอย่างดี', age: '58', operation: 'Laparoscopic Cholecystectomy', doctor: 'นพ.กิตติพงศ์ ใจดี', sendingNurse: '', pickupTime: '' },
-      { id: uid(), selected: true, ward: 'ศัลยกรรมหญิง', date: d, name: 'นางสมหญิง ทดสอบระบบ', age: '45', operation: 'Subtotal Thyroidectomy', doctor: 'พญ.สุภาพร รักษาดี', sendingNurse: '', pickupTime: '' },
-      { id: uid(), selected: true, ward: 'ออร์โธปิดิกส์', date: d, name: 'นายวิชัย สุขสันต์', age: '67', operation: 'ORIF with Plate & Screw (Rt Tibia)', doctor: 'นพ.ธนกร มั่นคง', sendingNurse: '', pickupTime: '' },
-      { id: uid(), selected: true, ward: 'สูติ-นรีเวช', date: d, name: 'น.ส.กานดา ใจสงบ', age: '32', operation: 'Cesarean Section (C/S)', doctor: 'พญ.นภัสสร แสงทอง', sendingNurse: '', pickupTime: '' },
-      { id: uid(), selected: true, ward: 'หู คอ จมูก', date: d, name: 'ด.ช.ต้นกล้า ร่าเริง', age: '8', operation: 'Tonsillectomy & Adenoidectomy', doctor: 'นพ.ปิยะวัฒน์ เก่งกล้า', sendingNurse: '', pickupTime: '' },
-      { id: uid(), selected: true, ward: 'ODS', date: d, name: 'นางมาลี แจ่มใส', age: '61', operation: 'Colonoscopy c Hemorrhoidectomy', doctor: 'นพ.กิตติพงศ์ ใจดี', sendingNurse: '', pickupTime: '' }
+      { id: uid(), selected: true, ward: 'ตึกศัลยกรรมชาย', date: d, name: 'นายสมชาย ตัวอย่างดี', age: '58 ปี', operation: 'Laparoscopic Cholecystectomy', doctor: 'นพ.กิตติพงศ์ ใจดี', sendingNurse: '', pickupTime: '' },
+      { id: uid(), selected: true, ward: 'ตึกศัลยกรรมหญิง', date: d, name: 'นางสมหญิง ทดสอบระบบ', age: '45 ปี', operation: 'Subtotal Thyroidectomy', doctor: 'พญ.สุภาพร รักษาดี', sendingNurse: '', pickupTime: '' },
+      { id: uid(), selected: true, ward: 'ตึกออร์โธปิดิกส์', date: d, name: 'นายวิชัย สุขสันต์', age: '67 ปี', operation: 'ORIF with Plate & Screw (Rt Tibia)', doctor: 'นพ.ธนกร มั่นคง', sendingNurse: '', pickupTime: '' },
+      { id: uid(), selected: true, ward: 'ตึกกุมารเวชกรรม', date: d, name: 'ด.ช.ต้นกล้า ร่าเริง', age: '1 ปี', operation: 'Tonsillectomy & Adenoidectomy', doctor: 'นพ.ปิยะวัฒน์ เก่งกล้า', sendingNurse: '', pickupTime: '' },
+      { id: uid(), selected: true, ward: 'ตึกกุมารเวชกรรม', date: d, name: 'ด.ญ.ใบบัว น่ารัก', age: '8 เดือน', operation: 'Inguinal Herniorrhaphy', doctor: 'พญ.นภัสสร แสงทอง', sendingNurse: '', pickupTime: '' },
+      { id: uid(), selected: true, ward: 'NICU', date: d, name: 'ด.ช.แรกเกิด ตัวอย่าง', age: '14 วัน', operation: 'Pyloromyotomy', doctor: 'นพ.กิตติพงศ์ ใจดี', sendingNurse: '', pickupTime: '' }
     ];
     saveState('โหลดตัวอย่าง 6 รายแล้ว');
     renderAll();
@@ -2983,7 +3138,12 @@ html, body {
 
     document.getElementById('dateFormatSelect').addEventListener('change', (e) => {
       state.settings.dateFormat = e.target.value;
+      // Re-format any recognizable dates already in the table to match the chosen format
+      state.patients.forEach((p) => {
+        if (p.date) p.date = normalizeImportedDate(p.date, state.settings.dateFormat);
+      });
       saveState();
+      renderAll();
     });
 
     document.getElementById('btnApplyDateAll').addEventListener('click', () => {
